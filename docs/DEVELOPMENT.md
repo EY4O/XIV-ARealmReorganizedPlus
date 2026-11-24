@@ -1,0 +1,78 @@
+# Development
+
+The repository keeps the original plugin's layout. Everything this fork adds for automation lives under `ARealmReorganized/Automation`, so that changes from the original merge cleanly.
+
+```
+ARealmReorganized/                 the plugin
+  Automation/Engine/               task runner, halt switch, pacer, log; no game references
+  Automation/Batches/              what each batch moves and in which order; no game references
+  Automation/Game/                 every call into the live game, and the probe
+  Logic/, Services/, Models/       the original plugin's scan and highlights
+  UI/                              windows, tabs and the theme
+ARealmReorganized.Tests/           unit tests
+docs/                              this file, README images
+```
+
+`Engine` and `Batches` never touch the game. Each batch talks to it through a small interface (`IDresserActions`, `IArmoireActions`, `ISetActions`, `IMateriaActions`), which the tests replace with a fake that behaves like the recorded game.
+
+## Run it locally
+
+Requirements: the .NET 10 SDK, and XIVLauncher with Dalamud started once (the build reads Dalamud's dev libraries from `%AppData%\XIVLauncher\addon\Hooks\dev`).
+
+```powershell
+dotnet build ARealmReorganized.sln -c Debug
+```
+
+Add `ARealmReorganized\bin\Debug\ARealmReorganizedPlus.dll` to **Dev Plugin Locations** in `/xlsettings` → **Experimental**, then enable the plugin in `/xlplugins` → **Dev Tools**. After a rebuild, reload it there.
+
+## Tests
+
+```powershell
+dotnet test ARealmReorganized.sln
+```
+
+| Suite | Covers |
+|---|---|
+| `EngineTests` | Task runner, halt switch, pacer, log and the dry run |
+| `DresserRestoreBatchTests` | Which duplicate copies are ticked; taking copies out of the dresser, refusals, the free-slot limit |
+| `ArmoireStoreBatchTests` | Which carried items are ticked; the armoire's item keys; the store sequence and its confirmation check |
+| `DresserToArmoirePlanTests` | Which dresser copies go to the armoire; what stage 1 hands to stage 2 |
+| `SetRegroupTests` | Which sets become outfits and from which pieces; the outfit sequence, prisms and halts |
+| `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
+| `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
+
+The tests cannot start the game. Anything that touches it needs a manual check in game after a change.
+
+## The probe
+
+`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, and which dresser functions the game calls. It sends nothing to the game. The file is saved in a `probe` folder next to the plugin DLL.
+
+Use it when a game patch changes a window and a batch starts to halt: do the action once by hand while recording, then compare the recording with what `Automation/Game` sends. The armoire's location and store messages, the outfit function's arguments and the materia path were all read off such recordings.
+
+`/arr test` starts a dry run of eight steps that only waits and logs, to watch the pacing, the status and **STOP**.
+
+## Keeping up with the original
+
+The fork's work is on the `plus` branch. `master` stays a clean copy of the original plugin.
+
+```powershell
+git fetch upstream
+```
+
+```powershell
+git checkout master
+```
+
+```powershell
+git merge --ff-only upstream/master
+```
+
+```powershell
+git checkout plus
+```
+
+```powershell
+git merge master
+```
+
+`ARealmReorganized/UI/MainWindow.cs` is the one original file with large changes, so that is where a merge is most likely to conflict. Never push to `upstream`; its push address is disabled in this checkout.

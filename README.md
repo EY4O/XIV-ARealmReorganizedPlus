@@ -1,27 +1,158 @@
-# A Realm Reorganized
+<h1 align="center">A Realm Reorganized+</h1>
 
-Dalamud plugin for FFXIV that helps you clean up the Glamour Dresser, because 800 slots is clearly not enough for glam enthusiasts. Shows what can be moved into the new 7.5 Armoire, points out partial sets you could regroup, flags duplicates with their dyes so you know which copy to keep, and lights the relevant items up right in your bags so you don't have to hunt for them.
+<p align="center"><b>Tidy your glamour collection in batches: one scan, one approval, and the items move themselves.</b></p>
 
-## What it does
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0"></a>
+  <a href="https://ko-fi.com/looneth"><img src="https://img.shields.io/badge/Ko--fi-Support-FF813F?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
 
-- Scans the Glamour Dresser and lists items that can now live in the 7.5 Armoire instead, pieces stored inside outfits included
-- Highlights everything in-game with a color per intent: items in the dresser that can move to the armoire, armoire-eligible items sitting in your bags/armoury/saddlebag/retainers, and pieces that would complete a partial dresser set. Works across the dresser, bag, armoury chest, saddlebag and retainer windows, with a color legend in the main window
-- Detects partial sets (multiple pieces sharing an item series) and complete sets
-- Detects duplicates across the dresser, armoire, bags, armoury, saddlebag and retainers, with dyes shown so you know which copy to drop
-- Caches dresser/armoire/retainer state across sessions, so retainer data is as fresh as your last visit to the bell
+A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorganized](https://github.com/Nepharyas/a_realm_reorganized). The original finds what you can clean up in the Glamour Dresser, the Armoire, your bags and your retainers, and lights it up in the game's windows. This fork adds the part that takes the time: it moves the items for you, in batches that you preview and approve. Type `/arr` in game to open it.
 
-## Install
+> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. The materia batch needs the English game client.
 
-Submitted to the official Dalamud repo (testing channel). Once it's in: turn on testing builds in `/xlsettings`, then find "A Realm Reorganized" in `/xlplugins`.
+---
 
-## Usage
+## ✨ Key Features
 
-`/arr` opens the main window. Click Scan, browse the tabs, then open your dresser or bags and follow the colors. Open the Armoire once per session so the plugin knows what's already stored, and visit your retainers at the bell to refresh their contents.
+- 🔍 **One scan** — reads the dresser, armoire, bags, Armoury Chest, saddlebag and retainer data, and lists everything that can be tidied.
+- 🗄️ **Dresser → Armoire** — moves loose dresser items the armoire can hold, in two stages, to free dresser slots.
+- 🎒 **Bags → Armoire** — stores carried items, and presses **Yes** only when the game's confirmation names the item it asked for.
+- 👗 **Sets into outfits** — regroups the pieces of a set into one outfit, so a whole set takes one dresser slot.
+- ♻️ **Duplicates out** — takes spare dresser copies out to your inventory, and keeps dyed copies by default.
+- 💎 **Materia retrieval** — tries to take the materia out of an item before the armoire strips it.
+- 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
+- 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
+- 🎨 **In-game highlights** — the original's coloured rings still show where everything is in the game's own windows.
 
-## Tips
+---
 
-If this plugin saves you time, you can [tip me on Ko-fi](https://ko-fi.com/nepharyas). No obligation though! Feedback is welcome too.
+## 📦 Installation
 
-## License
+There is one way to install this fork: build it and load it as a dev plugin.
 
-AGPL-3.0. See LICENSE.
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [XIVLauncher](https://goatcorp.github.io/) with Dalamud. Start the game once so Dalamud's files exist.
+2. Build the plugin from the repository folder:
+
+   ```powershell
+   dotnet build ARealmReorganized.sln -c Release
+   ```
+
+3. In game, open `/xlsettings`, go to **Experimental**, and add the full path of `ARealmReorganized\bin\Release\ARealmReorganizedPlus.dll` to **Dev Plugin Locations**.
+4. Open `/xlplugins`, go to **Dev Tools**, and enable **A Realm Reorganized+**.
+
+The fork and the original plugin both use the `/arr` command, so enable only one of them at a time.
+
+## 🚀 Getting Started
+
+1. Type `/arr`. Open the Glamour Dresser and the Armoire once each, so the plugin can read what they hold.
+2. Click **Scan**. Each tab now lists what it can do, with a tick beside every item.
+3. Pick a tab, for example **Dresser → Armoire**, and adjust the ticks. **Check all**, **Uncheck all** and **Defaults** work on the whole list.
+4. Click **Preview batch**, read the list and the warnings, then click **Start**. Keep the game window it names open.
+5. For **Dresser → Armoire**, a **Stage 2 of 2** prompt appears when the items are in your bags. Open the armoire, choose *Store an item.*, and click **Store N items**.
+6. To stop at any time, click the red **STOP** button or type `/arr stop`. Nothing moves again until you click **Resume**.
+
+---
+
+## 📖 How It Works
+
+<details>
+<summary><b>🛡️ Safety</b></summary>
+
+- The plugin has no function that discards, sells or desynthesizes an item. Every batch only moves items between the dresser, the armoire and your bags.
+- Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there.
+- Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
+- A run halts when something is not as expected: the game window was closed, an item is no longer where the scan saw it, the game gave no answer in time, you changed zone or logged out. A halt stays until you click **Resume**.
+- Moves are spaced by a random one to two seconds, and only one batch runs at a time.
+- Batches that fill your inventory keep 5 slots free and end cleanly when they reach that limit.
+- Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour.
+</details>
+
+<details>
+<summary><b>🗄️ Dresser → Armoire, in two stages</b></summary>
+
+The game never shows the dresser and the armoire together, so the move is two runs with a walk between them.
+
+- **Stage 1** runs at the open Glamour Dresser and takes the ticked items out to your bags.
+- The main window then shows **Stage 2 of 2** with the number of items waiting. Its button unlocks when the armoire's *Store an item.* window is open.
+- **Stage 2** stores exactly those items. If stage 1 was stopped part way, stage 2 covers what did come out.
+
+One copy per item is offered, an undyed one when there is one. Pieces inside an outfit are listed and left alone, since the outfit already takes a single slot. Items used in a glamour plate are ticked and say so.
+</details>
+
+<details>
+<summary><b>🎒 How the armoire batch stores an item</b></summary>
+
+The armoire has no direct function to call, so the batch works through its own *Store an item.* window, which must stay open.
+
+For each item it selects the right location in the window's list (Inventory or one of the Armoury Chest groups), asks the window to store the item, and waits for the game's confirmation. It presses **Yes** only when that confirmation names the item it asked for. Anything else is answered **No** and the run halts.
+
+The armoire window cannot take items from the chocobo saddlebag. Those stay a plain list in the tab, for you to move by hand.
+</details>
+
+<details>
+<summary><b>👗 Sets into outfits, and what it costs</b></summary>
+
+The game builds an outfit only from pieces you are carrying. So for each set the batch takes the loose pieces out of the dresser, then stores them again as one outfit, and waits until the dresser shows the outfit holding them.
+
+- **Each piece costs one glamour prism.** The preview shows what the ticked sets need against what you carry, and the batch ends cleanly when the prisms run out.
+- Partial sets work too: a new outfit needs at least two pieces, and pieces can be added to an outfit that already exists.
+- Carried pieces that complete a set go in as well, unless they have materia or belong to a gear set.
+- **An outfit keeps no dye.** Dyed pieces are included, and the set says how many will lose their dye.
+</details>
+
+<details>
+<summary><b>♻️ Which duplicate copies are ticked</b></summary>
+
+Only loose dresser copies are offered. A copy starts ticked when something else already covers the item: the armoire holds it, a dyed copy or an outfit in the dresser has it, or an earlier undyed copy stays. A dyed copy is never ticked by default.
+
+The game refuses to take out a unique item when you already hold one. The batch leaves that copy in the dresser, logs it, and carries on.
+</details>
+
+<details>
+<summary><b>💎 Materia retrieval and its risk</b></summary>
+
+The armoire removes melded materia from anything stored in it. When a ticked item in **Inventory → Armoire** has materia, a **Retrieve materia** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Retrieve Materia*, then **Begin** in the game's Materia Retrieval window, once for each materia.
+
+**The game decides each retrieval, and a failure destroys that materia.** The success rate depends on the materia; the game showed 40% for a grade XII. The log records the materia and the game's success rate before each attempt, then whether it reached your bags or was lost.
+
+The menu entry is found by its English text, so this batch needs the English game client.
+</details>
+
+<details>
+<summary><b>⌨️ Commands and settings</b></summary>
+
+| Command | What it does |
+|---|---|
+| `/arr` | Opens or closes the main window. |
+| `/arr config` | Opens or closes the settings. |
+| `/arr stop` | Halts a run at once. |
+| `/arr resume` | Clears the halt. |
+| `/arr probe` | Starts or stops a read-only recording of the game's windows (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). |
+
+The settings hold the look: **Use the plugin theme**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
+</details>
+
+---
+
+## 🧪 Development
+
+Building, tests, the probe and keeping up with the original plugin are described in **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
+
+## 🙏 Credits
+
+- [A Realm Reorganized](https://github.com/Nepharyas/a_realm_reorganized) by Nepharyas — the plugin this is forked from: the scan, the set and duplicate detection, and the in-game highlights
+- [AutoTataru](https://xiv.eternalpose.io/) — the theme and the task engine design
+- [Dalamud](https://github.com/goatcorp/Dalamud) — the plugin framework
+- [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs) — the game's data structures and functions
+- [KamiToolKit](https://github.com/MidoriKami/KamiToolKit) — the in-game highlight nodes
+
+## ☕ Support
+
+If A Realm Reorganized+ saves you an evening of dragging gear between windows, you can support its development:
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/looneth)
+
+## 📄 License
+
+[AGPL-3.0](LICENSE)
