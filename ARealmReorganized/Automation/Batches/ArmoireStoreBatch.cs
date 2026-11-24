@@ -31,6 +31,10 @@ public interface IArmoireActions
     bool PressNo();
 
     string ItemName(uint itemId);
+
+    // The item's name the way the game writes it inside a sentence, such as "pair of
+    // archmage's thighboots". Empty when the game has none.
+    string ItemSingular(uint itemId);
 }
 
 // Stores the picked items in the armoire, one at a time, through the armoire's own window.
@@ -118,7 +122,7 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
         var text = game.ConfirmDialogText;
         if (text == null) return StepResult.Wait;
 
-        if (!text.Contains(name, StringComparison.Ordinal))
+        if (!Mentions(text, name) && !Mentions(text, game.ItemSingular(item.ItemId)))
         {
             var answeredNo = game.PressNo();
             throw new InvalidOperationException(
@@ -157,6 +161,12 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
             throw new InvalidOperationException(
                 "The armoire's store window was closed. Open the armoire and choose \"Store an item.\" before you resume.");
     }
+
+    // The dialog writes most items as common nouns, lower case and with an article ("the
+    // pair of archmage's thighboots"), and only proper names as they are listed ("Gae
+    // Assail"). So the name is looked for without regard to case, in either form.
+    private static bool Mentions(string text, string name) =>
+        name.Length > 0 && text.Contains(name, StringComparison.OrdinalIgnoreCase);
 
     private static string Shorten(string text) => text.Length <= 90 ? text : text[..90] + "...";
 

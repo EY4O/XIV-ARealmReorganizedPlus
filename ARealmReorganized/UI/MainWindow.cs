@@ -50,7 +50,11 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private readonly HashSet<ushort> transferPicks = new();
 
     // Which batch the open tab offers, for the footer drawn after it.
-    private enum BatchKind { None, Transfer, Duplicates, Store }
+    private enum BatchKind { None, Transfer, Regroup, Duplicates, Store }
+
+    // The sets that can be regrouped into outfits, and the ticked ones by set item id.
+    private IReadOnlyList<SetCandidate> setCandidates = Array.Empty<SetCandidate>();
+    private readonly HashSet<uint> setPicks = new();
     private BatchKind openBatch;
     private bool rescanRequested;
 
@@ -108,6 +112,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         else transferPicks.Remove(slot);
     }
 
+    internal IReadOnlyList<SetCandidate> SetCandidates => setCandidates;
+    internal bool IsSetPicked(uint setItemId) => setPicks.Contains(setItemId);
+
+    internal void SetSetPicked(uint setItemId, bool picked)
+    {
+        if (picked) setPicks.Add(setItemId);
+        else setPicks.Remove(setItemId);
+    }
+
     internal IReadOnlyList<StoreCandidate> StoreCandidates => storeCandidates;
     internal bool IsStorePicked(int key) => storePicks.Contains(key);
 
@@ -130,6 +143,12 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         all: () => Repick(restorePicks, restoreCandidates, c => c.SlotIndex, _ => true),
         none: restorePicks.Clear,
         defaults: () => Repick(restorePicks, restoreCandidates, c => c.SlotIndex, c => c.SelectedByDefault));
+
+    internal void DrawSetPickControls() => DrawPickControls(
+        "sets", setPicks.Count, setCandidates.Count,
+        all: () => Repick(setPicks, setCandidates, c => c.SetItemId, _ => true),
+        none: setPicks.Clear,
+        defaults: () => Repick(setPicks, setCandidates, c => c.SetItemId, c => c.SelectedByDefault));
 
     internal void DrawStorePickControls() => DrawPickControls(
         "store", storePicks.Count, storeCandidates.Count,
@@ -214,7 +233,11 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             openBatch = BatchKind.Transfer;
             armoireTab.Draw();
         });
-        DrawResultTab(compressTab.TabLabel, compressTab.Draw);
+        DrawResultTab(compressTab.TabLabel, () =>
+        {
+            openBatch = BatchKind.Regroup;
+            compressTab.Draw();
+        });
         DrawResultTab(duplicatesTab.TabLabel, () =>
         {
             openBatch = BatchKind.Duplicates;
@@ -256,6 +279,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var picks = openBatch switch
         {
             BatchKind.Transfer => transferPicks.Count,
+            BatchKind.Regroup => setPicks.Count,
             BatchKind.Duplicates => restorePicks.Count,
             BatchKind.Store => storePicks.Count,
             _ => 0,
@@ -291,6 +315,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             ImGui.SetTooltip(running ? "A run is active."
                 : picks > 0 ? "Show the list of moves. Nothing moves until you press Start there."
                 : openBatch == BatchKind.Store ? "Tick the items to store first."
+                : openBatch == BatchKind.Regroup ? "Tick the sets to regroup first."
                 : "Tick the dresser copies to take out first.");
     }
 
@@ -298,6 +323,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     {
         BatchKind.Transfer => plugin.PreviewDresserToArmoire(
             transferCandidates.Where(c => transferPicks.Contains(c.SlotIndex)).ToList()),
+        BatchKind.Regroup => plugin.PreviewSetRegroup(setCandidates.Where(c => setPicks.Contains(c.SetItemId)).ToList()),
         BatchKind.Duplicates => plugin.PreviewDuplicateRestore(
             restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList()),
         _ => plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList()),
@@ -529,6 +555,13 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         }
         var sets = SetCompression.Analyze(snapshot, MinPiecesForSet);
         setGroups = sets.Groups;
+        setCandidates = SetRegroupPlan.Candidates(
+            plugin.SetActions.Sets, snapshot, plugin.SetActions.ReadBagPieces(), ResolveItemName);
+        setPicks.Clear();
+        foreach (var candidate in setCandidates)
+        {
+            if (candidate.SelectedByDefault) setPicks.Add(candidate.SetItemId);
+        }
         var bags = InventoryReader.ReadAll();
         var bagEntries = bags.Entries;
         saddlebagAvailable = bags.SaddlebagAvailable;

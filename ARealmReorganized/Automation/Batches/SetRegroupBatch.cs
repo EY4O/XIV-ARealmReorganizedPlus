@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ARealmReorganized.Automation.Engine;
+
+namespace ARealmReorganized.Automation.Batches;
+
+// What the regroup batch needs from the game, on top of what taking a piece out of the
+// dresser already needs.
+public interface ISetActions : IDresserActions
+{
+    // The item id in a dresser slot, 0 when the slot is empty.
+    uint DresserItemAt(ushort slot);
+
+    // Every bag and armoury slot that holds this item right now.
+    IReadOnlyList<(int Container, int Slot)> SlotsHolding(uint itemId);
+
+    bool BagSlotHolds(int container, int slot, uint itemId);
+
+    int GlamourPrisms();
+
+    // Asks the game to store these carried pieces as an outfit: a new one, or into the
+    // outfit already in this dresser slot. False when the game refused, in which case it
+    // sent nothing and no piece has moved.
+    bool StoreOutfit(uint setItemId, ushort? outfitSlot, IReadOnlyList<(int Container, int Slot)> pieces);
+
+    // True once the dresser holds this set's outfit with all of these pieces in it.
+    bool OutfitHolds(uint setItemId, IReadOnlyCollection<uint> pieceIds);
+}
+
+// Regroups sets into outfits, one set at a time, at the open Glamour Dresser.
+//
+// The game makes an outfit only from carried pieces. So for each set the loose dresser
+// pieces are first taken out to the bags, each one waited on and then found in the bags;
+// then the game's own outfit function is called once with every piece; then the dresser
+// is watched until it shows the outfit holding them. Each piece that goes in costs one
+// glamour prism. If the game refuses the outfit after pieces were taken out, the run
+// halts and says so: those pieces are in the bags, not lost.
+public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionLog log, int freeSlotReserve)
+{
+    public const string Action = "Outfit";
+
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromSeconds(10);
+
+    private int outfits;
+    private int piecesStored;
+    private int setsSkipped;
+    private string? endedEarly;
+
+    public IReadOnlyList<RunStep> Build(IReadOnlyList<SetCandidate> picks)
+    {
+        var steps = new List<RunStep>();
+        foreach (var set in picks)
+        {
+            var state = new SetState();
+            steps.Add(new RunStep($"Check {set.Name}", () => Check(set, state), SendTimeout));
+            foreach (var piece in set.DresserPieces)
+            {
+                var name = game.ItemName(piece.ItemId);
+                var pieceState = new PieceState();
+                steps.Add(new RunStep($"Take out {name}", () => TakeOut(set, piece, name, state, pieceState), SendTimeout));
+                steps.Add(new RunStep($"Find {name}", () => Locate(piece, name, state, pieceState), ConfirmTimeout));
+            }
+            steps.Add(new RunStep($"Store {set.Name}", () => Store(set, state), SendTimeout));
+            steps.Add(new RunStep($"Confirm {set.Name}", () => Confirm(set, state), ConfirmTimeout));
+        }
+        steps.Add(new RunStep("Finish", () => Finish(picks.Count), SendTimeout));
+        return steps;
+    }
+
+    // Before anything of a set moves: the dresser is open, the outfit it adds to is still
+    // there, there are prisms for every piece, and room to take the loose pieces out.
+    private StepResult Check(SetCandidate set, SetState state)
+    {
+        if (endedEarly != null)
+        {
+            state.Skip = true;
+            return StepResult.Done;
+        }
+
+        RequireDresser();
+        if (set.OutfitSlot is { } outfitSlot && game.DresserItemAt(outfitSlot) != set.SetItemId)
+            throw new InvalidOperationException(
+                $"The outfit {set.Name} is no longer in dresser slot {outfitSlot}. Scan again before the next batch.");
+
+        var prisms = game.GlamourPrisms();
+        if (prisms < set.PrismCost)
+        {
+            endedEarly = $"{prisms} glamour prisms left; {set.Name} needs {set.PrismCost}.";
+            state.Skip = true;
+            return StepResult.Done;
+        }
+
+        var free = game.FreeInventorySlots();
+        if (free - set.DresserPieces.Count < freeSlotReserve)
+        {
+            endedEarly = $"{free} free inventory slots; {set.Name} needs {set.DresserPieces.Count} and the batch keeps {freeSlotReserve}.";
+            state.Skip = true;
+            return StepResult.Done;
+        }
+
+        // Pieces already carried are used where they are, if they are still there.
+        foreach (var piece in set.BagPieces)
+        {
+            if (game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId))
+                state.Pieces.Add((piece.ItemId, piece.Container, piece.Slot));
+            else
+                log.Record(Action, "Left out", "No longer in the bag slot the scan saw.", game.ItemName(piece.ItemId));
+        }
+        return StepResult.Done;
+    }
+
+    private StepResult TakeOut(SetCandidate set, DresserPiece piece, string name, SetState state, PieceState pieceState)
+    {
+        if (state.Skip)
+        {
+            pieceState.Skip = true;
+            return StepResult.Done;
+        }
+
+        RequireDresser();
+        if (!game.SlotHolds(piece.DresserSlot, piece.ItemId, piece.Stain0, piece.Stain1))
+            throw new InvalidOperationException(
+                $"Dresser slot {piece.DresserSlot} no longer holds {name}. {InBags(state)}Scan again before the next batch.");
+
+        if (game.AlreadyCarriesUnique(piece.ItemId))
+        {
+            log.Record(Action, "Left out", "Unique item, and you already carry one. It stays loose in the dresser.", name);
+            pieceState.Skip = true;
+            return StepResult.Done;
+        }
+
+        if (!pacer.TryAcquire("Restore")) return StepResult.Wait;
+
+        // Where this item already sits, so the copy that arrives can be told apart.
+        pieceState.Before = game.SlotsHolding(piece.ItemId).ToHashSet();
+        if (!game.Restore(piece.DresserSlot))
+        {
+            log.Record(Action, "Left out", "The game refused to take it out. It stays loose in the dresser.", name);
+            pieceState.Skip = true;
+            return StepResult.Done;
+        }
+
+        log.Record(Action, "Taken out", $"Dresser slot {piece.DresserSlot} to the inventory, for {set.Name}.", name);
+        return StepResult.Done;
+    }
+
+    // Out of the dresser is not enough: the outfit function needs to be told which bag
+    // slot the piece landed in.
+    private StepResult Locate(DresserPiece piece, string name, SetState state, PieceState pieceState)
+    {
+        if (pieceState.Skip) return StepResult.Done;
+        if (game.SlotHolds(piece.DresserSlot, piece.ItemId, piece.Stain0, piece.Stain1)) return StepResult.Wait;
+
+        foreach (var slot in game.SlotsHolding(piece.ItemId))
+        {
+            if (pieceState.Before.Contains(slot)) continue;
+            state.Pieces.Add((piece.ItemId, slot.Container, slot.Slot));
+            state.TakenOut++;
+            return StepResult.Done;
+        }
+        return StepResult.Wait;
+    }
+
+    private StepResult Store(SetCandidate set, SetState state)
+    {
+        if (state.Skip)
+        {
+            setsSkipped++;
+            return StepResult.Done;
+        }
+
+        if (state.Pieces.Count == 0)
+        {
+            log.Record(Action, "Skipped", "No piece of this set could be used.", set.Name);
+            state.Skip = true;
+            setsSkipped++;
+            return StepResult.Done;
+        }
+
+        RequireDresser(state);
+        foreach (var piece in state.Pieces)
+        {
+            if (!game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId))
+                throw new InvalidOperationException(
+                    $"{game.ItemName(piece.ItemId)} moved before {set.Name} could be stored. {InBags(state)}Scan again before the next batch.");
+        }
+
+        if (!pacer.TryAcquire(Action)) return StepResult.Wait;
+
+        var locations = state.Pieces.Select(p => (p.Container, p.Slot)).ToList();
+        if (!game.StoreOutfit(set.SetItemId, set.OutfitSlot, locations))
+            throw new InvalidOperationException($"The game refused to store {set.Name} as an outfit. {InBags(state)}");
+
+        log.Record(Action, "Sent",
+            set.OutfitSlot == null
+                ? $"New outfit from {state.Pieces.Count} pieces."
+                : $"{state.Pieces.Count} pieces into the outfit in dresser slot {set.OutfitSlot}.",
+            set.Name);
+        return StepResult.Done;
+    }
+
+    // Done only once the game shows both halves: the outfit holds the pieces, and the
+    // bags no longer do.
+    private StepResult Confirm(SetCandidate set, SetState state)
+    {
+        if (state.Skip) return StepResult.Done;
+
+        if (!game.OutfitHolds(set.SetItemId, state.Pieces.Select(p => p.ItemId).ToList())) return StepResult.Wait;
+        foreach (var piece in state.Pieces)
+        {
+            if (game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId)) return StepResult.Wait;
+        }
+
+        outfits++;
+        piecesStored += state.Pieces.Count;
+        log.Record(Action, "Done", $"{state.Pieces.Count} pieces stored, {state.Pieces.Count} glamour prisms used.", set.Name);
+        return StepResult.Done;
+    }
+
+    private StepResult Finish(int picked)
+    {
+        var left = picked - outfits - setsSkipped;
+        var summary = $"{outfits} {(outfits == 1 ? "outfit" : "outfits")}, {piecesStored} pieces and glamour prisms, " +
+                      $"{setsSkipped} sets skipped, {left} not started.";
+        log.Record(Action, endedEarly != null ? "Ended early" : "Batch done",
+            endedEarly != null ? $"{endedEarly} {summary}" : summary);
+        return StepResult.Done;
+    }
+
+    private void RequireDresser(SetState? state = null)
+    {
+        if (!game.IsDresserOpen)
+            throw new InvalidOperationException(
+                $"The Glamour Dresser was closed. {(state == null ? "" : InBags(state))}Open it before you resume.");
+    }
+
+    // What a halt has to say when it strands pieces outside the dresser.
+    private static string InBags(SetState state) =>
+        state.TakenOut == 0 ? "" : $"{state.TakenOut} of its pieces are in your inventory, not lost. ";
+
+    private sealed class SetState
+    {
+        public readonly List<(uint ItemId, int Container, int Slot)> Pieces = [];
+        public int TakenOut;
+        public bool Skip;
+    }
+
+    private sealed class PieceState
+    {
+        public HashSet<(int Container, int Slot)> Before = [];
+        public bool Skip;
+    }
+}

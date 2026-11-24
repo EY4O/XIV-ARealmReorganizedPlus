@@ -43,7 +43,8 @@ public sealed class Plugin : IDalamudPlugin
     public TaskRunner Runner { get; }
     internal DresserActions DresserActions { get; } = new();
     internal ArmoireActions ArmoireActions { get; }
-    internal ArmoireProbe Probe { get; }
+    internal SetActions SetActions { get; }
+    internal GameProbe Probe { get; }
 
     private uint lastTerritory;
 
@@ -68,8 +69,9 @@ public sealed class Plugin : IDalamudPlugin
 
         Pacing = new ActionPacer(Halt, ActionPacer.HumanSpeed());
         Runner = new TaskRunner(Halt);
-        Probe = new ArmoireProbe(this);
+        Probe = new GameProbe(this);
         ArmoireActions = new ArmoireActions(this);
+        SetActions = new SetActions(DresserActions);
         Runner.Changed += OnRunChanged;
         Halt.Halted += OnHalted;
 
@@ -327,6 +329,53 @@ public sealed class Plugin : IDalamudPlugin
             return new(Caution: caution,
                 Blocker: "Open the armoire and choose \"Store an item.\" first. That window must stay open during the batch.");
         return new(Caution: caution);
+    }
+
+    // What the preview window shows, and starts, for regrouping sets into outfits.
+    public BatchPreview PreviewSetRegroup(IReadOnlyList<SetCandidate> picks)
+    {
+        var pieces = picks.Sum(p => p.PrismCost);
+        var dyed = picks.Sum(p => p.DyedPieces);
+        return new BatchPreview
+        {
+            Title = "sets into outfits",
+            Summary = $"{picks.Count} {(picks.Count == 1 ? "set becomes an outfit" : "sets become outfits")} in the Glamour Dresser, " +
+                      $"from {pieces} pieces. Loose dresser pieces come out to your inventory first, then go back in as part " +
+                      "of the outfit. Each piece costs one glamour prism. Nothing is discarded.",
+            Rows = picks.Select(p => new PreviewRow(p.Name, DescribeSet(p), p.DyedPieces > 0)).ToList(),
+            Check = () => CheckSetRegroup(pieces, dyed),
+            Start = () =>
+            {
+                var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog, FreeSlotReserve);
+                return StartRun("Sets into outfits", batch.Build(picks));
+            },
+        };
+    }
+
+    internal static string DescribeSet(SetCandidate set)
+    {
+        var parts = new List<string>();
+        if (set.DresserPieces.Count > 0) parts.Add($"{set.DresserPieces.Count} from the dresser");
+        if (set.BagPieces.Count > 0) parts.Add($"{set.BagPieces.Count} from your bags");
+        var into = set.OutfitSlot == null ? "new outfit" : "added to its outfit";
+        var text = $"{string.Join(" and ", parts)}, {into} with {set.PiecesAfter} of {set.TotalPieces} pieces.";
+        return set.Note.Length == 0 ? text : $"{text} {set.Note}";
+    }
+
+    private PreviewState CheckSetRegroup(int pieces, int dyed)
+    {
+        var caution = "Storing a piece resets its spiritbond and condition, and an outfit keeps no dye." +
+                      (dyed == 0 ? "" : $" {dyed} dyed {(dyed == 1 ? "piece loses" : "pieces lose")} the dye.");
+        if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
+        if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
+        if (!DresserActions.IsDresserOpen)
+            return new(Caution: caution, Blocker: "Open the Glamour Dresser first. It must stay open during the batch.");
+
+        var prisms = SetActions.GlamourPrisms();
+        var info = $"Glamour prisms: you have {prisms}, and the ticked sets need {pieces}.";
+        if (prisms == 0) return new(info, caution, "You have no glamour prisms in your inventory.");
+        if (prisms < pieces) info += " The batch ends when the prisms run out.";
+        return new(info, caution);
     }
 
     private static string Moves(int count) => count == 1 ? "1 item moves" : $"{count} items move";

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
@@ -24,19 +25,65 @@ internal sealed class CompressTab
         var completeSets = sets.Where(g => g.Pieces.Count == g.TotalPieces).ToList();
         var partialSets = sets.Where(g => g.Pieces.Count < g.TotalPieces).ToList();
 
-        if (completeSets.Count == 0 && partialSets.Count == 0)
+        var candidates = main.SetCandidates;
+        if (completeSets.Count == 0 && partialSets.Count == 0 && candidates.Count == 0)
         {
             MainWindow.TextDisabledWrapped("No detected sets. Add gear to your dresser and re-scan.");
             return;
         }
 
+        main.DrawSetPickControls();
         using var list = ImRaii.Child("##setlist", Vector2.Zero);
         if (list)
         {
+            DrawRegroupSection(candidates);
             DrawSetSection("Complete sets", "completesets", completeSets);
             DrawSetSection("Incomplete sets", "incompletesets", partialSets);
         }
     }
+
+    // The sets the batch can turn into outfits, each with its tick. The two sections under
+    // it are the plain lists they always were, outfits already made included.
+    private void DrawRegroupSection(IReadOnlyList<SetCandidate> candidates)
+    {
+        if (candidates.Count == 0) return;
+        if (!ImGui.CollapsingHeader($"Can be made into outfits ({candidates.Count})###regroup", ImGuiTreeNodeFlags.DefaultOpen))
+            return;
+
+        MainWindow.TextDisabledWrapped(
+            "Ticked sets become outfits, one dresser slot each. Every piece that goes in costs one glamour prism.");
+        foreach (var candidate in candidates)
+            DrawRegroupCandidate(candidate);
+        ImGui.Spacing();
+    }
+
+    private void DrawRegroupCandidate(SetCandidate candidate)
+    {
+        var picked = main.IsSetPicked(candidate.SetItemId);
+        using (ImRaii.Disabled(main.BatchLocked))
+        {
+            if (ImGui.Checkbox($"##set{candidate.SetItemId}", ref picked)) main.SetSetPicked(candidate.SetItemId, picked);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Ticked sets are stored as an outfit. Loose dresser pieces come out to your inventory first.");
+
+        ImGui.SameLine();
+        ImGui.TextUnformatted(candidate.Name);
+        ImGui.SameLine();
+        var summary = SummaryOf(candidate);
+        if (candidate.DyedPieces > 0)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
+            using (ImRaii.TextWrapPos(0f))
+                ImGui.TextUnformatted(summary);
+        }
+        else
+        {
+            MainWindow.TextDisabledWrapped(summary);
+        }
+    }
+
+    private static string SummaryOf(SetCandidate set) => Plugin.DescribeSet(set);
 
     private static void DrawSetSection(string label, string sectionId, List<SetGroup> sets)
     {

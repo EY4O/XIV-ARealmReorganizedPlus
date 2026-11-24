@@ -181,6 +181,8 @@ public class ArmoireStoreBatchTests
         }
 
         public string ItemName(uint itemId) => $"Item {itemId}";
+
+        public string ItemSingular(uint itemId) => $"pair of item {itemId}";
     }
 
     private sealed class Rig
@@ -303,6 +305,37 @@ public class ArmoireStoreBatchTests
         Assert.Contains("something other than Item 101", rig.Halt.Reason);
         Assert.Contains("answered No", rig.Halt.Reason);
         Assert.Equal([9101u], rig.Game.StoreRequests);
+    }
+
+    // What the game really asks for most gear: lower case, with an article and a counter.
+    [Fact]
+    public void ADialogThatNamesTheItemAsACommonNounIsAccepted()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.DialogOverride[9101] = "Placing the pair of item 101 in the armoire will remove any melded materia.";
+        rig.Start(pick);
+
+        rig.RunToEnd();
+
+        Assert.Equal(1, rig.Game.YesPresses);
+        Assert.Equal(0, rig.Game.NoPresses);
+        Assert.Empty(rig.Game.Bags);
+        Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void TheNameIsMatchedWithoutRegardToCase()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.DialogOverride[9101] = "Placing the ITEM 101 in the armoire will remove any melded materia.";
+        rig.Start(pick);
+
+        rig.RunToEnd();
+
+        Assert.Equal(1, rig.Game.YesPresses);
+        Assert.False(rig.Halt.IsHalted);
     }
 
     [Fact]

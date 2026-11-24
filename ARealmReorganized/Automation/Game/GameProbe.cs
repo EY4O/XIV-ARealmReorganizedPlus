@@ -13,27 +13,48 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace ARealmReorganized.Automation.Game;
 
 // A recorder, not an actor: while it runs it writes down which game windows open, what
-// they hold, and what each click sends, so the armoire's own store path can be read off a
-// store done by hand. It changes nothing in the game. The one hook it places passes every
-// call straight through, and exists only between start and stop.
-internal sealed unsafe class ArmoireProbe : IDisposable
+// they hold, what each click sends, and which dresser functions the game calls, so the
+// game's own way of doing something can be read off doing it once by hand. It changes
+// nothing in the game. The hooks it places pass every call straight through, and exist
+// only between start and stop.
+internal sealed unsafe class GameProbe : IDisposable
 {
     private const int MaxLines = 6000;
+    private const uint GlamourPrismItemId = 21800;
     private static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(5);
 
     // Windows whose contents are worth writing out in full. Everything else is only named.
-    private static readonly string[] DetailedAddons = ["Cabinet", "SelectString", "SelectYesno", "SelectIconString", "ContextMenu", "ContextIconMenu", "InputNumeric"];
+    private static readonly string[] DetailedAddons =
+        ["Cabinet", "SetConvert", "Materia", "SelectString", "SelectYesno", "SelectIconString", "ContextMenu", "ContextIconMenu", "InputNumeric"];
 
-    // Windows that fire constantly and say nothing about the armoire.
-    private static readonly string[] IgnoredAddons = ["ChatLog", "NamePlate", "Talk", "ScreenLog", "FlyText", "Tooltip", "ItemDetail", "ActionDetail", "Hud", "Minimap", "NaviMap"];
+    // Windows that fire constantly and say nothing about what is being recorded.
+    private static readonly string[] IgnoredAddons =
+        ["ChatLog", "NamePlate", "Talk", "ScreenLog", "FlyText", "Tooltip", "ItemDetail", "ActionDetail", "Hud", "Minimap", "NaviMap"];
+
+    private static readonly InventoryType[] CarriedContainers =
+    [
+        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody,
+        InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar,
+        InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
+    ];
 
     private readonly Plugin plugin;
     private readonly StringBuilder text = new();
     private readonly Stopwatch clock = new();
+    private readonly List<IDisposable> hooks = [];
     private Hook<AtkUnitBase.Delegates.FireCallback>? callbackHook;
+    private Hook<MirageManager.Delegates.StoreNewOutfit>? newOutfitHook;
+    private Hook<MirageManager.Delegates.StoreExistingOutfit>? existingOutfitHook;
+    private Hook<MirageManager.Delegates.RestorePrismBoxItem>? restoreHook;
+    private Hook<MirageManager.Delegates.RestorePrismBoxSetItem>? restoreSetHook;
+
+    // What the dresser and the bags held when the recording began, to show what moved.
+    private (uint ItemId, byte Stain0, byte Stain1)[] dresserAtStart = [];
+    private Dictionary<(InventoryType, int), (uint ItemId, int Quantity)> bagsAtStart = new();
     private int lines;
 
-    public ArmoireProbe(Plugin plugin)
+    public GameProbe(Plugin plugin)
     {
         this.plugin = plugin;
     }
@@ -66,12 +87,16 @@ internal sealed unsafe class ArmoireProbe : IDisposable
         clock.Restart();
         Recording = true;
 
-        Write($"armoire probe, {Plugin.Name} {Service.PluginInterface.Manifest.AssemblyVersion}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Write($"game probe, {Plugin.Name} {Service.PluginInterface.Manifest.AssemblyVersion}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         Write("read-only: nothing is sent to the game by this recording");
         WriteSection("visible windows at start");
         DumpVisibleAddons();
         WriteSection("armoire-eligible items carried at start");
         DumpEligibleItems();
+
+        dresserAtStart = ReadDresser();
+        bagsAtStart = ReadBags();
+        Write($"glamour prisms carried at start: {CountCarried(bagsAtStart, GlamourPrismItemId)}");
         WriteSection("events");
 
         Service.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, OnSetup);
@@ -79,30 +104,59 @@ internal sealed unsafe class ArmoireProbe : IDisposable
         Service.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, OnFinalize);
         Service.AddonLifecycle.RegisterListener(AddonEvent.PostReceiveEvent, OnReceiveEvent);
 
+        Watch("window callbacks", () => Keep(callbackHook = Service.Interop.HookFromAddress<AtkUnitBase.Delegates.FireCallback>(
+            (nint)AtkUnitBase.MemberFunctionPointers.FireCallback, FireCallbackDetour)));
+        Watch("StoreNewOutfit", () => Keep(newOutfitHook = Service.Interop.HookFromAddress<MirageManager.Delegates.StoreNewOutfit>(
+            (nint)MirageManager.MemberFunctionPointers.StoreNewOutfit, StoreNewOutfitDetour)));
+        Watch("StoreExistingOutfit", () => Keep(existingOutfitHook = Service.Interop.HookFromAddress<MirageManager.Delegates.StoreExistingOutfit>(
+            (nint)MirageManager.MemberFunctionPointers.StoreExistingOutfit, StoreExistingOutfitDetour)));
+        Watch("RestorePrismBoxItem", () => Keep(restoreHook = Service.Interop.HookFromAddress<MirageManager.Delegates.RestorePrismBoxItem>(
+            (nint)MirageManager.MemberFunctionPointers.RestorePrismBoxItem, RestoreDetour)));
+        Watch("RestorePrismBoxSetItem", () => Keep(restoreSetHook = Service.Interop.HookFromAddress<MirageManager.Delegates.RestorePrismBoxSetItem>(
+            (nint)MirageManager.MemberFunctionPointers.RestorePrismBoxSetItem, RestoreSetDetour)));
+
+        Service.ChatGui.Print(
+            "Probe recording. Do the action once by hand, then type /arr probe again.", Plugin.Name, null);
+    }
+
+    // Places one hook. A hook that cannot be placed is noted and the recording carries on
+    // with the rest.
+    private void Watch(string what, Action place)
+    {
         try
         {
-            callbackHook = Service.Interop.HookFromAddress<AtkUnitBase.Delegates.FireCallback>(
-                (nint)AtkUnitBase.MemberFunctionPointers.FireCallback, FireCallbackDetour);
-            callbackHook.Enable();
+            place();
         }
         catch (Exception ex)
         {
-            Write($"could not watch window callbacks: {ex.Message}");
-            Service.Log.Error(ex, "Probe: could not hook FireCallback.");
+            Write($"could not watch {what}: {ex.Message}");
+            Service.Log.Error(ex, "Probe: could not hook {What}.", what);
         }
+    }
 
-        Service.ChatGui.Print(
-            "Probe recording. Store one item in the armoire by hand, then type /arr probe again.", Plugin.Name, null);
+    private void Keep<T>(Hook<T> hook) where T : Delegate
+    {
+        hook.Enable();
+        hooks.Add(hook);
     }
 
     private void Stop(string reason)
     {
         Service.AddonLifecycle.UnregisterListener(OnSetup, OnRefresh, OnFinalize, OnReceiveEvent);
-        callbackHook?.Dispose();
+        foreach (var hook in hooks) hook.Dispose();
+        hooks.Clear();
         callbackHook = null;
+        newOutfitHook = null;
+        existingOutfitHook = null;
+        restoreHook = null;
+        restoreSetHook = null;
 
         WriteSection("armoire-eligible items carried at stop");
         DumpEligibleItems();
+        WriteSection("dresser slots that changed");
+        DumpDresserChanges();
+        WriteSection("bag slots that changed");
+        DumpBagChanges();
         Write($"end: {reason}");
         Recording = false;
 
@@ -110,7 +164,7 @@ internal sealed unsafe class ArmoireProbe : IDisposable
         {
             var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "probe");
             Directory.CreateDirectory(folder);
-            var path = Path.Combine(folder, $"armoire-probe-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            var path = Path.Combine(folder, $"probe-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
             Service.ChatGui.Print($"Probe saved ({lines} lines): {path}", Plugin.Name, null);
         }
@@ -153,6 +207,7 @@ internal sealed unsafe class ArmoireProbe : IDisposable
         var eventType = (AtkEventType)received.AtkEventType;
         var eventName = eventType.ToString();
         if (eventName.Contains("MouseMove") || eventName.Contains("MouseOver") || eventName.Contains("MouseOut")
+            || eventName.Contains("RollOver") || eventName.Contains("RollOut")
             || eventName.Contains("Timer") || eventName.Contains("Timeline") || eventName.Contains("Focus"))
             return;
 
@@ -176,6 +231,62 @@ internal sealed unsafe class ArmoireProbe : IDisposable
             });
         }
         return callbackHook!.Original(unit, valueCount, values, close);
+    }
+
+    private bool StoreNewOutfitDetour(MirageManager* manager, uint setItemId, InventoryType* containers, ushort* slots)
+    {
+        Guarded(() => Write($"game    StoreNewOutfit set={setItemId} \"{Name(setItemId)}\" pieces: {DescribePieces(containers, slots)}"));
+        var result = newOutfitHook!.Original(manager, setItemId, containers, slots);
+        Guarded(() => Write($"game    StoreNewOutfit returned {result}"));
+        return result;
+    }
+
+    private bool StoreExistingOutfitDetour(MirageManager* manager, uint prismBoxIndex, InventoryType* containers, ushort* slots)
+    {
+        Guarded(() => Write($"game    StoreExistingOutfit dresserSlot={prismBoxIndex} pieces: {DescribePieces(containers, slots)}"));
+        var result = existingOutfitHook!.Original(manager, prismBoxIndex, containers, slots);
+        Guarded(() => Write($"game    StoreExistingOutfit returned {result}"));
+        return result;
+    }
+
+    private bool RestoreDetour(MirageManager* manager, uint itemIndex)
+    {
+        var result = restoreHook!.Original(manager, itemIndex);
+        Guarded(() => Write($"game    RestorePrismBoxItem dresserSlot={itemIndex} sent={result}"));
+        return result;
+    }
+
+    private bool RestoreSetDetour(MirageManager* manager, uint itemIndex, byte* restoreBits)
+    {
+        var bits = restoreBits == null ? "none" : Convert.ToHexString(new ReadOnlySpan<byte>(restoreBits, 2));
+        var result = restoreSetHook!.Original(manager, itemIndex, restoreBits);
+        Guarded(() => Write($"game    RestorePrismBoxSetItem dresserSlot={itemIndex} bits={bits} sent={result}"));
+        return result;
+    }
+
+    // The eleven outfit slots in sheet order: where the game was told each piece is.
+    private string DescribePieces(InventoryType* containers, ushort* slots)
+    {
+        if (containers == null || slots == null) return "none";
+        var manager = InventoryManager.Instance();
+        var parts = new List<string>();
+        for (var i = 0; i < 11; i++)
+        {
+            var container = containers[i];
+            var slot = slots[i];
+            var held = "";
+            if (manager != null)
+            {
+                var box = manager->GetInventoryContainer(container);
+                if (box != null && box->IsLoaded && slot < box->Size)
+                {
+                    var item = box->GetInventorySlot(slot);
+                    if (item != null && item->ItemId != 0) held = $" item={item->ItemId} \"{Name(item->ItemId)}\"";
+                }
+            }
+            parts.Add($"{i}:{container}({(int)container})/{slot}{held}");
+        }
+        return string.Join("; ", parts);
     }
 
     // ---------------------------------------------------------------- dumps
@@ -231,7 +342,7 @@ internal sealed unsafe class ArmoireProbe : IDisposable
         var content = value.GetValue();
         if (content == null) return "null";
         var shown = content.ToString() ?? "";
-        if (shown.Length > 80) shown = shown[..80] + "...";
+        if (shown.Length > 160) shown = shown[..160] + "...";
         return $"{value.ValueType}:{Clean(shown)}";
     }
 
@@ -282,16 +393,9 @@ internal sealed unsafe class ArmoireProbe : IDisposable
     {
         var manager = InventoryManager.Instance();
         if (manager == null) return;
-        InventoryType[] containers =
-        [
-            InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
-            InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody,
-            InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar,
-            InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
-        ];
 
         var found = 0;
-        foreach (var type in containers)
+        foreach (var type in CarriedContainers)
         {
             var container = manager->GetInventoryContainer(type);
             if (container == null || !container->IsLoaded) continue;
@@ -300,14 +404,93 @@ internal sealed unsafe class ArmoireProbe : IDisposable
                 var slot = container->GetInventorySlot(i);
                 if (slot == null || slot->ItemId == 0 || !plugin.Eligibility.IsEligible(slot->ItemId)) continue;
                 plugin.Eligibility.TryGetCabinetId(slot->ItemId, out var cabinetId);
-                Write($"{type}[{i}] item={slot->ItemId} cabinet={cabinetId} stored={plugin.Cabinet.IsAlreadyStored(slot->ItemId)} \"{plugin.DresserActions.ItemName(slot->ItemId)}\"");
+                Write($"{type}[{i}] item={slot->ItemId} cabinet={cabinetId} stored={plugin.Cabinet.IsAlreadyStored(slot->ItemId)} \"{Name(slot->ItemId)}\"");
                 found++;
             }
         }
         Write($"eligible items carried: {found}");
     }
 
+    private static (uint ItemId, byte Stain0, byte Stain1)[] ReadDresser()
+    {
+        var manager = MirageManager.Instance();
+        if (manager == null) return [];
+        var ids = manager->PrismBoxItemIds;
+        var result = new (uint, byte, byte)[ids.Length];
+        for (var i = 0; i < ids.Length; i++)
+            result[i] = (ids[i], manager->PrismBoxStain0Ids[i], manager->PrismBoxStain1Ids[i]);
+        return result;
+    }
+
+    private void DumpDresserChanges()
+    {
+        var now = ReadDresser();
+        var changed = 0;
+        for (var i = 0; i < now.Length && i < dresserAtStart.Length; i++)
+        {
+            if (now[i] == dresserAtStart[i]) continue;
+            var before = dresserAtStart[i];
+            var after = now[i];
+            Write($"slot {i}: {DescribeDresserEntry(before)} -> {DescribeDresserEntry(after)}");
+            changed++;
+        }
+        Write($"dresser slots changed: {changed}");
+    }
+
+    private string DescribeDresserEntry((uint ItemId, byte Stain0, byte Stain1) entry) =>
+        entry.ItemId == 0 ? "empty" : $"item={entry.ItemId} \"{Name(entry.ItemId)}\" stains={entry.Stain0:X2}/{entry.Stain1:X2}";
+
+    private static Dictionary<(InventoryType, int), (uint ItemId, int Quantity)> ReadBags()
+    {
+        var result = new Dictionary<(InventoryType, int), (uint, int)>();
+        var manager = InventoryManager.Instance();
+        if (manager == null) return result;
+        foreach (var type in CarriedContainers)
+        {
+            var container = manager->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) continue;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot == null || slot->ItemId == 0) continue;
+                result[(type, i)] = (slot->ItemId, (int)slot->Quantity);
+            }
+        }
+        return result;
+    }
+
+    private void DumpBagChanges()
+    {
+        var now = ReadBags();
+        var keys = new HashSet<(InventoryType, int)>(bagsAtStart.Keys);
+        keys.UnionWith(now.Keys);
+        var changed = 0;
+        foreach (var key in keys)
+        {
+            bagsAtStart.TryGetValue(key, out var before);
+            now.TryGetValue(key, out var after);
+            if (before == after) continue;
+            Write($"{key.Item1}[{key.Item2}]: {DescribeBagEntry(before)} -> {DescribeBagEntry(after)}");
+            changed++;
+        }
+        Write($"bag slots changed: {changed}");
+        Write($"glamour prisms carried: {CountCarried(bagsAtStart, GlamourPrismItemId)} -> {CountCarried(now, GlamourPrismItemId)}");
+    }
+
+    private string DescribeBagEntry((uint ItemId, int Quantity) entry) =>
+        entry.ItemId == 0 ? "empty" : $"item={entry.ItemId} x{entry.Quantity} \"{Name(entry.ItemId)}\"";
+
+    private static int CountCarried(Dictionary<(InventoryType, int), (uint ItemId, int Quantity)> bags, uint itemId)
+    {
+        var total = 0;
+        foreach (var entry in bags.Values)
+            if (entry.ItemId == itemId) total += entry.Quantity;
+        return total;
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private string Name(uint itemId) => plugin.DresserActions.ItemName(itemId);
 
     private static bool Detailed(string name)
     {

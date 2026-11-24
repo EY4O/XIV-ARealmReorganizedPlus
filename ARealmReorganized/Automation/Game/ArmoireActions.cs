@@ -172,6 +172,12 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
 
     public string ItemName(uint itemId) => ItemNames.Resolve(itemId);
 
+    public string ItemSingular(uint itemId)
+    {
+        var row = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>()?.GetRowOrDefault(itemId);
+        return row is null ? "" : row.Value.Singular.ExtractText();
+    }
+
     private void Send(AtkValue* values, uint count)
     {
         var addon = OpenAddon(StoreAddon);
@@ -186,7 +192,7 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
         return (AtkUnitBase*)wrapper.Address;
     }
 
-    private static HashSet<uint> GearSetItemIds()
+    internal static HashSet<uint> GearSetItemIds()
     {
         var ids = new HashSet<uint>();
         var module = RaptureGearsetModule.Instance();

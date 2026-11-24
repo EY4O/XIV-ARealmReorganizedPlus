@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ARealmReorganized.Models;
+
+namespace ARealmReorganized.Automation.Batches;
+
+// A set as the game defines it: the outfit's own item id, and its pieces in sheet order
+// (0 where the set has no piece for a slot).
+public sealed record SetDefinition(uint SetItemId, IReadOnlyList<uint> PieceIds);
+
+// A piece sitting loose in the dresser.
+public sealed record DresserPiece(uint ItemId, ushort DresserSlot, byte Stain0, byte Stain1)
+{
+    public bool IsDyed => Stain0 != 0 || Stain1 != 0;
+}
+
+// A piece carried in the bags or the armoury chest.
+public sealed record BagPiece(uint ItemId, int Container, int Slot, bool IsDyed, int MateriaCount, bool InGearSet)
+{
+    public int Key => Container * 1000 + Slot;
+
+    // Putting gear in the dresser strips materia, and a gear set would lose the piece.
+    public bool IsSafe => MateriaCount == 0 && !InGearSet;
+}
+
+// One set that can be made into an outfit, or have pieces added to the outfit it already
+// is. Every piece listed here goes in, and each one costs a glamour prism.
+public sealed record SetCandidate(
+    uint SetItemId,
+    string Name,
+    int TotalPieces,
+    ushort? OutfitSlot,
+    int PiecesInOutfit,
+    IReadOnlyList<DresserPiece> DresserPieces,
+    IReadOnlyList<BagPiece> BagPieces,
+    int BagPiecesLeftOut,
+    bool SelectedByDefault,
+    string Note)
+{
+    public int PrismCost => DresserPieces.Count + BagPieces.Count;
+    public int PiecesAfter => PiecesInOutfit + PrismCost;
+    public int DyedPieces => DresserPieces.Count(p => p.IsDyed) + BagPieces.Count(p => p.IsDyed);
+}
+
+// Decides which sets can be regrouped into outfits.
+//
+// The game builds an outfit only from pieces in the bags, so a loose dresser piece has to
+// come out and go back in as part of the outfit; a piece already carried goes straight
+// in. A set is offered when the dresser has something of it to tidy: a loose piece, or an
+// outfit with room. A new outfit needs two pieces, since one piece alone frees nothing.
+// A piece is only promised to one set.
+public static class SetRegroupPlan
+{
+    // The game's own outfit window hands over at most this many pieces at once.
+    public const int MaxPiecesPerOutfit = 9;
+
+    public static IReadOnlyList<SetCandidate> Candidates(
+        IEnumerable<SetDefinition> sets,
+        IEnumerable<DresserItem> dresserItems,
+        IEnumerable<BagPiece> bagPieces,
+        Func<uint, string> nameOf)
+    {
+        var dresser = dresserItems.ToList();
+        var looseByItem = dresser
+            .Where(i => !i.IsInOutfit)
+            .GroupBy(i => i.ItemId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(i => i.Stain0 != 0 || i.Stain1 != 0).ThenBy(i => i.SlotIndex).ToList());
+        var outfitBySet = dresser
+            .Where(i => i.IsInOutfit)
+            .GroupBy(i => i.OutfitItemId)
+            .ToDictionary(g => g.Key, g => (Slot: g.First().SlotIndex, Pieces: g.Select(i => i.ItemId).ToHashSet()));
+        var bagsByItem = bagPieces
+            .GroupBy(p => p.ItemId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.IsSafe).ThenBy(p => p.Key).ToList());
+
+        // Sets with the most to gain choose their pieces first.
+        var usedDresser = new HashSet<ushort>();
+        var usedBags = new HashSet<int>();
+        var ordered = sets
+            .Select(set => (Set: set, Draft: Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags)))
+            .Where(x => x.Draft != null)
+            .OrderByDescending(x => x.Draft!.Value.Dresser.Count)
+            .ThenByDescending(x => x.Draft!.Value.Bags.Count)
+            .ThenBy(x => x.Set.SetItemId)
+            .Select(x => x.Set)
+            .ToList();
+
+        var result = new List<SetCandidate>();
+        foreach (var set in ordered)
+        {
+            if (Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags) is not { } draft) continue;
+            foreach (var piece in draft.Dresser) usedDresser.Add(piece.DresserSlot);
+            foreach (var piece in draft.Bags) usedBags.Add(piece.Key);
+
+            var total = set.PieceIds.Where(id => id != 0).Distinct().Count();
+            result.Add(new SetCandidate(
+                set.SetItemId, nameOf(set.SetItemId), total, draft.OutfitSlot, draft.InOutfit,
+                draft.Dresser, draft.Bags, draft.LeftOut,
+                SelectedByDefault: true,
+                Note: Describe(draft)));
+        }
+        return result.OrderBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.SetItemId).ToList();
+    }
+
+    private readonly record struct DraftSet(
+        ushort? OutfitSlot, int InOutfit, List<DresserPiece> Dresser, List<BagPiece> Bags, int LeftOut);
+
+    private static DraftSet? Draft(
+        SetDefinition set,
+        Dictionary<uint, List<DresserItem>> looseByItem,
+        Dictionary<uint, (ushort Slot, HashSet<uint> Pieces)> outfitBySet,
+        Dictionary<uint, List<BagPiece>> bagsByItem,
+        HashSet<ushort> usedDresser,
+        HashSet<int> usedBags)
+    {
+        var hasOutfit = outfitBySet.TryGetValue(set.SetItemId, out var outfit);
+        var dresserPieces = new List<DresserPiece>();
+        var bags = new List<BagPiece>();
+        var leftOut = 0;
+
+        foreach (var pieceId in set.PieceIds.Where(id => id != 0).Distinct())
+        {
+            if (hasOutfit && outfit.Pieces.Contains(pieceId)) continue;
+
+            var loose = looseByItem.GetValueOrDefault(pieceId)?.FirstOrDefault(i => !usedDresser.Contains(i.SlotIndex));
+            if (loose is { ItemId: not 0 } copy)
+            {
+                dresserPieces.Add(new DresserPiece(copy.ItemId, copy.SlotIndex, copy.Stain0, copy.Stain1));
+                continue;
+            }
+
+            var carried = bagsByItem.GetValueOrDefault(pieceId)?.Where(p => !usedBags.Contains(p.Key)).ToList();
+            if (carried == null || carried.Count == 0) continue;
+            if (carried[0].IsSafe) bags.Add(carried[0]);
+            else leftOut++;
+        }
+
+        // Nothing of this set in the dresser means nothing here to tidy.
+        if (dresserPieces.Count == 0 && !hasOutfit) return null;
+
+        while (dresserPieces.Count + bags.Count > MaxPiecesPerOutfit && bags.Count > 0) bags.RemoveAt(bags.Count - 1);
+        while (dresserPieces.Count > MaxPiecesPerOutfit) dresserPieces.RemoveAt(dresserPieces.Count - 1);
+
+        var handed = dresserPieces.Count + bags.Count;
+        if (handed == 0) return null;
+        if (!hasOutfit && handed < 2) return null;
+
+        return new DraftSet(hasOutfit ? outfit.Slot : null, hasOutfit ? outfit.Pieces.Count : 0, dresserPieces, bags, leftOut);
+    }
+
+    private static string Describe(DraftSet draft)
+    {
+        var notes = new List<string>();
+        var dyed = draft.Dresser.Count(p => p.IsDyed) + draft.Bags.Count(p => p.IsDyed);
+        if (dyed > 0) notes.Add($"{dyed} dyed {Pieces(dyed)} will lose the dye.");
+        if (draft.LeftOut > 0) notes.Add($"{draft.LeftOut} bag {Pieces(draft.LeftOut)} left out (materia or gear set).");
+        return string.Join(" ", notes);
+    }
+
+    private static string Pieces(int count) => count == 1 ? "piece" : "pieces";
+}
