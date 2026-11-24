@@ -4,6 +4,10 @@ using ARealmReorganized.Automation.Engine;
 
 namespace ARealmReorganized.Automation.Batches;
 
+// The room where a copy taken out of the dresser would land: how many slots are free
+// there, how many of them the batch leaves alone, and what the place is called.
+public readonly record struct RestoreRoom(int Free, int Reserve, string Where);
+
 // What the batch needs from the game. Kept behind an interface so the order of checks,
 // waits and moves can be tested without the game.
 public interface IDresserActions
@@ -13,7 +17,8 @@ public interface IDresserActions
     // True while the dresser slot still holds exactly this item with these dyes.
     bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1);
 
-    int FreeInventorySlots();
+    // The room for a copy of this item, wherever the game would put it.
+    RestoreRoom RoomFor(uint itemId);
 
     bool IsUnique(uint itemId);
 
@@ -32,7 +37,7 @@ public interface IDresserActions
 // to still be where the scan saw it, sent once at the pacer's rhythm, and then waited on
 // until the game shows the slot has changed. Nothing here can destroy an item: the only
 // move is dresser to inventory.
-public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer, ActionLog log, int freeSlotReserve)
+public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer, ActionLog log)
 {
     public const string Action = "Restore";
 
@@ -42,6 +47,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
     private const int MaxSpaceRefusalsInARow = 3;
 
     private readonly List<RestoreCandidate> restoredPicks = [];
+    private readonly HashSet<string> fullPlaces = [];
     private int restored;
     private int skipped;
     private int refused;
@@ -78,10 +84,14 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
             throw new InvalidOperationException(
                 $"Dresser slot {pick.SlotIndex} no longer holds {name}. Scan again before the next batch.");
 
-        var free = game.FreeInventorySlots();
-        if (free <= freeSlotReserve)
+        // A place that is full only holds back the copies bound for it; the rest go on.
+        var room = game.RoomFor(pick.ItemId);
+        if (room.Free <= room.Reserve)
         {
-            endedEarly = $"{free} free inventory slots left; the batch keeps {freeSlotReserve}.";
+            if (fullPlaces.Add(room.Where))
+                log.Record(Action, "No room",
+                    $"{room.Free} free slots left in {room.Where}; the batch keeps {room.Reserve}. " +
+                    "Copies bound for it stay in the dresser.");
             state.Skip = true;
             return StepResult.Done;
         }
@@ -98,7 +108,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
 
         if (!game.Restore(pick.SlotIndex))
         {
-            Refused(pick, name, state, free);
+            Refused(pick, name, state, room);
             return StepResult.Done;
         }
 
@@ -112,7 +122,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
     // unique item it found another copy on the character, which is about that item alone;
     // for anything else it found no room, and a few of those in a row end the batch
     // rather than asking again for every copy that is left.
-    private void Refused(RestoreCandidate pick, string name, PickState state, int free)
+    private void Refused(RestoreCandidate pick, string name, PickState state, RestoreRoom room)
     {
         state.Skip = true;
         skipped++;
@@ -127,8 +137,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         }
 
         log.Record(Action, "Refused",
-            $"The game refused with {free} free inventory slots. The Armoury Chest section for this item may be full. " +
-            "It stays in the dresser.",
+            $"The game refused with {room.Free} free slots in {room.Where}. It stays in the dresser.",
             name);
         if (++refusedForSpaceInARow >= MaxSpaceRefusalsInARow)
             endedEarly = $"The game refused {MaxSpaceRefusalsInARow} moves in a row for lack of room.";
@@ -152,8 +161,11 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         var left = picked - restored - skipped;
         var skippedText = refused > 0 ? $"{skipped} skipped ({refused} refused by the game)" : $"{skipped} skipped";
         var summary = $"{restored} moved to the inventory, {skippedText}, {left} not started.";
-        log.Record(Action, endedEarly != null ? "Ended early" : "Batch done",
-            endedEarly != null ? $"{endedEarly} {summary}" : summary);
+        var reasons = new List<string>();
+        if (endedEarly != null) reasons.Add(endedEarly);
+        if (fullPlaces.Count > 0) reasons.Add($"No room left in {string.Join(" and ", fullPlaces)}.");
+        log.Record(Action, reasons.Count > 0 ? "Ended early" : "Batch done",
+            reasons.Count > 0 ? $"{string.Join(" ", reasons)} {summary}" : summary);
         return StepResult.Done;
     }
 

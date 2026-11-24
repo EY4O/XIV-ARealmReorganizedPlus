@@ -154,7 +154,7 @@ public class SetRegroupBatchTests
         public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1) =>
             Dresser.TryGetValue(slot, out var held) && held == (itemId, stain0, stain1);
 
-        public int FreeInventorySlots() => BagSize - Bags.Count;
+        public RestoreRoom RoomFor(uint itemId) => new(BagSize - Bags.Count, Reserve, "your inventory");
         public bool IsUnique(uint itemId) => CarriedUniques.Contains(itemId);
         public bool AlreadyCarriesUnique(uint itemId) => CarriedUniques.Contains(itemId);
 
@@ -244,7 +244,7 @@ public class SetRegroupBatchTests
         }
 
         public void Start(params SetCandidate[] picks) =>
-            Runner.Start(new SetRegroupBatch(Game, pacer, Log, Reserve).Build(picks));
+            Runner.Start(new SetRegroupBatch(Game, pacer, Log).Build(picks));
 
         public void Frame()
         {

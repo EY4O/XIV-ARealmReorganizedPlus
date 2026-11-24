@@ -92,7 +92,7 @@ public class DresserRestoreBatchHandoverTests
         public bool IsDresserOpen { get; set; } = true;
         public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1) =>
             Dresser.TryGetValue(slot, out var held) && held == itemId;
-        public int FreeInventorySlots() => 50;
+        public RestoreRoom RoomFor(uint itemId) => new(50, 5, "your inventory");
         public bool IsUnique(uint itemId) => true;
         public bool AlreadyCarriesUnique(uint itemId) => false;
         public bool Restore(ushort slot)
@@ -120,7 +120,7 @@ public class DresserRestoreBatchHandoverTests
 
         var halt = new HaltSwitch();
         var time = TimeSpan.Zero;
-        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog(), 5);
+        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog());
         var runner = new TaskRunner(halt);
         runner.Start(batch.Build(picks));
         for (var frame = 0; frame < 200 && runner.Running; frame++)
@@ -145,7 +145,7 @@ public class DresserRestoreBatchHandoverTests
 
         var halt = new HaltSwitch();
         var time = TimeSpan.Zero;
-        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog(), 5);
+        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog());
         var runner = new TaskRunner(halt);
         runner.Start(batch.Build(picks));
         runner.Tick();

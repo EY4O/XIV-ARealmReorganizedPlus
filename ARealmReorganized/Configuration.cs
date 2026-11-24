@@ -4,6 +4,10 @@ using Dalamud.Configuration;
 
 namespace ARealmReorganized;
 
+// Where the game puts gear that comes out of the Glamour Dresser. It depends on a game
+// setting the plugin cannot read, so it is learned by watching where a copy arrives.
+public enum RestoreArrival { Unknown, Inventory, ArmouryChest }
+
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
@@ -16,6 +20,9 @@ public sealed class Configuration : IPluginConfiguration
     // The look of the plugin's windows. Off returns them to Dalamud's own styling.
     public bool UseTheme { get; set; } = true;
     public UI.AccentChoice Accent { get; set; } = UI.AccentChoice.MoogleViolet;
+
+    // Last seen destination of gear taken out of the dresser; Unknown counts as the bags.
+    public RestoreArrival RestoresArriveIn { get; set; } = RestoreArrival.Unknown;
 
     // The player's own accent as 0xRRGGBB, used when Accent is Custom.
     public uint CustomAccent { get; set; } = 0xA58BE8;

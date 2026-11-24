@@ -46,7 +46,7 @@ internal sealed unsafe class SetActions : ISetActions
 
     public bool IsDresserOpen => dresser.IsDresserOpen;
     public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1) => dresser.SlotHolds(slot, itemId, stain0, stain1);
-    public int FreeInventorySlots() => dresser.FreeInventorySlots();
+    public RestoreRoom RoomFor(uint itemId) => dresser.RoomFor(itemId);
     public bool IsUnique(uint itemId) => dresser.IsUnique(itemId);
     public bool AlreadyCarriesUnique(uint itemId) => dresser.AlreadyCarriesUnique(itemId);
     public bool Restore(ushort slot) => dresser.Restore(slot);

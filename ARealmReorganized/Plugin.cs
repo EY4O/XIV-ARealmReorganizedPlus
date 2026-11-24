@@ -23,6 +23,9 @@ public sealed class Plugin : IDalamudPlugin
     // A batch that fills the inventory stops while this many slots are still free.
     public const int FreeSlotReserve = 5;
 
+    // The same for each Armoury Chest section, when that is where dresser gear arrives.
+    public const int ArmouryFreeSlotReserve = 2;
+
     public Configuration Config { get; }
     public WindowSystem Windows { get; } = new("ARealmReorganizedPlus");
     public MainWindow MainWindow { get; }
@@ -41,7 +44,7 @@ public sealed class Plugin : IDalamudPlugin
     public ActionPacer Pacing { get; }
     public ActionLog ActionLog { get; } = new();
     public TaskRunner Runner { get; }
-    internal DresserActions DresserActions { get; } = new();
+    internal DresserActions DresserActions { get; }
     internal ArmoireActions ArmoireActions { get; }
     internal SetActions SetActions { get; }
     internal MateriaActions MateriaActions { get; }
@@ -60,6 +63,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Config = Service.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Theme.Use(Config);
+        DresserActions = new DresserActions(Config, FreeSlotReserve, ArmouryFreeSlotReserve);
 
         Eligibility = new ArmoireEligibility();
         Service.Log.Information("Loaded {Count} armoire-eligible items.", Eligibility.Count);
@@ -194,38 +198,35 @@ public sealed class Plugin : IDalamudPlugin
         Rows = picks
             .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.IsDyed ? "dyed copy" : p.Note, p.IsDyed))
             .ToList(),
-        Check = () => CheckDuplicateRestore(picks.Count),
+        Check = () => CheckDresserRestore(picks.Select(p => p.ItemId).ToList()),
         Start = () =>
         {
-            var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog, FreeSlotReserve);
+            var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
             return StartRun("Duplicates out of dresser", batch.Build(picks));
         },
     };
 
-    private PreviewState CheckDuplicateRestore(int picked)
+    private PreviewState CheckDresserRestore(IReadOnlyList<uint> itemIds)
     {
         if (Halt.IsHalted) return new(Blocker: "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(Blocker: "Another run is active.");
         if (!DresserActions.IsDresserOpen)
             return new(Blocker: "Open the Glamour Dresser first. It must stay open during the batch.");
 
-        int free;
+        (int Fit, string Where) room;
         try
         {
-            free = DresserActions.FreeInventorySlots();
+            room = DresserActions.FitFor(itemIds);
         }
         catch (InvalidOperationException)
         {
             return new(Blocker: "The inventory is not loaded yet.");
         }
 
-        var room = Math.Max(0, free - FreeSlotReserve);
-        var info = $"Free inventory slots: {free}. The batch keeps {FreeSlotReserve} free, so this run can move up to {room}.";
-        if (room == 0)
-            return new(info, Blocker: $"The inventory has {free} free slots, and the batch keeps {FreeSlotReserve} free.");
-        if (picked > room)
-            info += $" Only {room} of the {picked} items fit; the batch ends when {FreeSlotReserve} free slots are left.";
-        return new(info);
+        var info = $"Items from the dresser arrive in {room.Where}. This run can move {room.Fit} of the {itemIds.Count} " +
+                   $"ticked items: the batch keeps {FreeSlotReserve} bag slots free, and {ArmouryFreeSlotReserve} in each " +
+                   "Armoury Chest section.";
+        return room.Fit == 0 ? new(info, Blocker: "There is no room for any of the ticked items.") : new(info);
     }
 
     // What the preview window shows, and starts, for the dresser half of the move to the
@@ -238,10 +239,10 @@ public sealed class Plugin : IDalamudPlugin
         Rows = picks
             .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed))
             .ToList(),
-        Check = () => CheckDuplicateRestore(picks.Count),
+        Check = () => CheckDresserRestore(picks.Select(p => p.ItemId).ToList()),
         Start = () =>
         {
-            var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog, FreeSlotReserve);
+            var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
             if (!StartRun("Dresser to armoire, stage 1", batch.Build(picks))) return false;
             dresserStage = batch;
             return true;
@@ -348,7 +349,7 @@ public sealed class Plugin : IDalamudPlugin
             Check = () => CheckSetRegroup(pieces, dyed),
             Start = () =>
             {
-                var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog, FreeSlotReserve);
+                var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog);
                 return StartRun("Sets into outfits", batch.Build(picks));
             },
         };

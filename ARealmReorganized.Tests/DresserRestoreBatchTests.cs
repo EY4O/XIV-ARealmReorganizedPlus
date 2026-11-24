@@ -124,7 +124,7 @@ public class DresserRestoreBatchTests
         public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1) =>
             Dresser.TryGetValue(slot, out var held) && held == (itemId, stain0, stain1);
 
-        public int FreeInventorySlots() => FreeSlots;
+        public RestoreRoom RoomFor(uint itemId) => new(FreeSlots, Reserve, "your inventory");
 
         public bool IsUnique(uint itemId) => Uniques.Contains(itemId) || CarriedUniques.Contains(itemId);
 
@@ -181,7 +181,7 @@ public class DresserRestoreBatchTests
         }
 
         public void Start(IReadOnlyList<RestoreCandidate> picks) =>
-            Runner.Start(new DresserRestoreBatch(Game, pacer, Log, Reserve).Build(picks));
+            Runner.Start(new DresserRestoreBatch(Game, pacer, Log).Build(picks));
 
         // Runs frames, one second of game time apiece, until the run ends.
         public void RunToEnd(int maxFrames = 500)

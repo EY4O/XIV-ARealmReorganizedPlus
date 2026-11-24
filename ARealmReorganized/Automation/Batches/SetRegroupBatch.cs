@@ -36,7 +36,7 @@ public interface ISetActions : IDresserActions
 // is watched until it shows the outfit holding them. Each piece that goes in costs one
 // glamour prism. If the game refuses the outfit after pieces were taken out, the run
 // halts and says so: those pieces are in the bags, not lost.
-public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionLog log, int freeSlotReserve)
+public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionLog log)
 {
     public const string Action = "Outfit";
 
@@ -92,10 +92,18 @@ public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionL
             return StepResult.Done;
         }
 
-        var free = game.FreeInventorySlots();
-        if (free - set.DresserPieces.Count < freeSlotReserve)
+        // Every loose piece needs room where the game will put it, and pieces bound for
+        // the same place share that room.
+        var needs = new Dictionary<string, (RestoreRoom Room, int Count)>();
+        foreach (var piece in set.DresserPieces)
         {
-            endedEarly = $"{free} free inventory slots; {set.Name} needs {set.DresserPieces.Count} and the batch keeps {freeSlotReserve}.";
+            var room = game.RoomFor(piece.ItemId);
+            needs[room.Where] = (room, needs.GetValueOrDefault(room.Where).Count + 1);
+        }
+        foreach (var (place, need) in needs)
+        {
+            if (need.Room.Free - need.Count >= need.Room.Reserve) continue;
+            endedEarly = $"{need.Room.Free} free slots in {place}; {set.Name} needs {need.Count} and the batch keeps {need.Room.Reserve}.";
             state.Skip = true;
             return StepResult.Done;
         }

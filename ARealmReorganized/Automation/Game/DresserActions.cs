@@ -32,6 +32,124 @@ internal sealed unsafe class DresserActions : IDresserActions
         InventoryType.PremiumSaddleBag1, InventoryType.PremiumSaddleBag2,
     ];
 
+    private static readonly (InventoryType Section, string Label)[] ArmourySections =
+    [
+        (InventoryType.ArmoryMainHand, "Main Hand"), (InventoryType.ArmoryOffHand, "Off Hand"),
+        (InventoryType.ArmoryHead, "Head"), (InventoryType.ArmoryBody, "Body"), (InventoryType.ArmoryHands, "Hands"),
+        (InventoryType.ArmoryLegs, "Legs"), (InventoryType.ArmoryFeets, "Feet"), (InventoryType.ArmoryEar, "Ears"),
+        (InventoryType.ArmoryNeck, "Neck"), (InventoryType.ArmoryWrist, "Wrists"), (InventoryType.ArmoryRings, "Rings"),
+    ];
+
+    private readonly Configuration config;
+    private readonly int inventoryReserve;
+    private readonly int armouryReserve;
+
+    // A copy that was just asked out of the dresser, and where that item already sat, so
+    // the slot it arrives in can be told apart.
+    private (uint ItemId, HashSet<(InventoryType, int)> Before)? pendingArrival;
+
+    public DresserActions(Configuration config, int inventoryReserve, int armouryReserve)
+    {
+        this.config = config;
+        this.inventoryReserve = inventoryReserve;
+        this.armouryReserve = armouryReserve;
+    }
+
+    // Gear from the dresser lands in the bags or in the Armoury Chest section for its
+    // type, by a game setting. Whichever it was last seen to be decides which room counts.
+    public RestoreRoom RoomFor(uint itemId)
+    {
+        LearnArrival();
+        if (config.RestoresArriveIn == RestoreArrival.ArmouryChest && SectionFor(itemId) is { } section)
+            return new RestoreRoom(FreeIn(section.Section), armouryReserve, $"the Armoury Chest ({section.Label})");
+        return new RestoreRoom(FreeInventorySlots(), inventoryReserve, "your inventory");
+    }
+
+    // How many of these items a batch could take out now, and where they would go.
+    public (int Fit, string Where) FitFor(IReadOnlyList<uint> itemIds)
+    {
+        var left = new Dictionary<string, int>();
+        var fit = 0;
+        foreach (var itemId in itemIds)
+        {
+            var room = RoomFor(itemId);
+            if (!left.TryGetValue(room.Where, out var remaining)) remaining = room.Free - room.Reserve;
+            if (remaining > 0)
+            {
+                remaining--;
+                fit++;
+            }
+            left[room.Where] = remaining;
+        }
+        var where = config.RestoresArriveIn == RestoreArrival.ArmouryChest ? "the Armoury Chest" : "your inventory bags";
+        return (fit, where);
+    }
+
+    // Looks for the copy that was last asked out of the dresser, and remembers which kind
+    // of place it turned up in.
+    private void LearnArrival()
+    {
+        if (pendingArrival is not { } pending) return;
+        var manager = InventoryManager.Instance();
+        if (manager == null) return;
+
+        foreach (var type in CarriedContainers)
+        {
+            if (type == InventoryType.EquippedItems) continue;
+            var container = manager->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) continue;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot == null || slot->ItemId != pending.ItemId || pending.Before.Contains((type, i))) continue;
+
+                pendingArrival = null;
+                var arrival = Array.IndexOf(MainBags, type) >= 0 ? RestoreArrival.Inventory
+                    : IsArmourySection(type) ? RestoreArrival.ArmouryChest
+                    : RestoreArrival.Unknown;
+                if (arrival == RestoreArrival.Unknown || arrival == config.RestoresArriveIn) return;
+                config.RestoresArriveIn = arrival;
+                config.Save();
+                Service.Log.Information("Gear from the dresser now arrives in: {Arrival}.", arrival);
+                return;
+            }
+        }
+    }
+
+    private static bool IsArmourySection(InventoryType type)
+    {
+        foreach (var (section, _) in ArmourySections)
+            if (section == type) return true;
+        return false;
+    }
+
+    // The Armoury Chest section an item belongs in, by the gear slot it is worn in.
+    private static (InventoryType Section, string Label)? SectionFor(uint itemId)
+    {
+        var item = Service.DataManager.GetExcelSheet<Item>()?.GetRowOrDefault(itemId);
+        if (item is null || item.Value.EquipSlotCategory.RowId == 0) return null;
+        var worn = item.Value.EquipSlotCategory.Value;
+        var index = worn.MainHand > 0 ? 0 : worn.OffHand > 0 ? 1 : worn.Head > 0 ? 2 : worn.Body > 0 ? 3
+            : worn.Gloves > 0 ? 4 : worn.Legs > 0 ? 5 : worn.Feet > 0 ? 6 : worn.Ears > 0 ? 7 : worn.Neck > 0 ? 8
+            : worn.Wrists > 0 ? 9 : worn.FingerL > 0 || worn.FingerR > 0 ? 10 : -1;
+        return index < 0 ? null : ArmourySections[index];
+    }
+
+    private static int FreeIn(InventoryType type)
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null) throw new InvalidOperationException("The inventory is not available.");
+        var container = manager->GetInventoryContainer(type);
+        if (container == null || !container->IsLoaded) throw new InvalidOperationException("The Armoury Chest is not loaded.");
+        var free = 0;
+        for (var i = 0; i < container->Size; i++)
+        {
+            var slot = container->GetInventorySlot(i);
+            if (slot == null || slot->IsEmpty()) free++;
+        }
+        return free;
+    }
+
     public bool IsDresserOpen
     {
         get
@@ -118,8 +236,31 @@ internal sealed unsafe class DresserActions : IDresserActions
     {
         var manager = MirageManager.Instance();
         if (manager == null) throw new InvalidOperationException("The Glamour Dresser data is not available.");
-        return manager->RestorePrismBoxItem(slot);
+
+        var ids = manager->PrismBoxItemIds;
+        var itemId = slot < ids.Length ? ids[slot] : 0;
+        var sent = manager->RestorePrismBoxItem(slot);
+        pendingArrival = sent && itemId != 0 ? (itemId, SlotsHolding(itemId)) : null;
+        return sent;
     }
 
     public string ItemName(uint itemId) => ItemNames.Resolve(itemId);
+
+    private static HashSet<(InventoryType, int)> SlotsHolding(uint itemId)
+    {
+        var result = new HashSet<(InventoryType, int)>();
+        var manager = InventoryManager.Instance();
+        if (manager == null) return result;
+        foreach (var type in CarriedContainers)
+        {
+            var container = manager->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) continue;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot != null && slot->ItemId == itemId) result.Add((type, i));
+            }
+        }
+        return result;
+    }
 }
