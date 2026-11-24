@@ -64,19 +64,47 @@ internal sealed class DuplicatesTab
 
     private void DrawDuplicateItem(DuplicateDetection.DuplicatedItem item)
     {
-        // A pair of dye swatches per loose dresser copy, then the name, then where the
-        // rest live. Pieces inside an outfit carry no dye, so they're named by outfit instead.
+        // One line per loose dresser copy: its tick for the batch, its pair of dye
+        // swatches, then the name. The first line also says where the rest live. Pieces
+        // inside an outfit carry no dye and can't be taken out here, so they're only
+        // named by outfit in that text.
+        var name = main.ResolveItemName(item.ItemId);
+        var locations = DescribeLocations(item);
+        var drewCopy = false;
         foreach (var dresserCopy in item.DresserCopies)
         {
             if (dresserCopy.IsInOutfit) continue;
+            DrawPick(dresserCopy.SlotIndex);
+            ImGui.SameLine();
             DrawDyeSwatch(dresserCopy.Stain0, dresserCopy.SlotIndex * 2);
             ImGui.SameLine(0, 2);
             DrawDyeSwatch(dresserCopy.Stain1, dresserCopy.SlotIndex * 2 + 1);
             ImGui.SameLine(0, 6);
+            ImGui.TextUnformatted(name);
+            ImGui.SameLine();
+            MainWindow.TextDisabledWrapped(drewCopy ? "another dresser copy" : locations);
+            drewCopy = true;
         }
-        ImGui.TextUnformatted(main.ResolveItemName(item.ItemId));
+        if (drewCopy) return;
+
+        // Nothing loose in the dresser, so nothing to tick: indent to line up with the rest.
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(name);
         ImGui.SameLine();
-        MainWindow.TextDisabledWrapped(DescribeLocations(item));
+        MainWindow.TextDisabledWrapped(locations);
+    }
+
+    // The tick that puts this dresser copy in the batch.
+    private void DrawPick(ushort slot)
+    {
+        var picked = main.IsRestorePicked(slot);
+        using (ImRaii.Disabled(main.BatchLocked))
+        {
+            if (ImGui.Checkbox($"##pick{slot}", ref picked)) main.SetRestorePicked(slot, picked);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && main.RestoreCandidateAt(slot) is { } candidate)
+            ImGui.SetTooltip($"{candidate.Note}\nTicked copies move from the dresser to your inventory.");
     }
 
     private string DescribeLocations(DuplicateDetection.DuplicatedItem item)

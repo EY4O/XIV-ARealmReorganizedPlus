@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using ARealmReorganized.Services;
@@ -33,6 +34,13 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private readonly Dictionary<uint, uint> outfitByPiece = new();
     private bool saddlebagAvailable = true;
     private bool hasScanned;
+
+    // The dresser copies offered for the duplicates batch, and the ticked ones by slot.
+    private IReadOnlyList<RestoreCandidate> restoreCandidates = Array.Empty<RestoreCandidate>();
+    private readonly Dictionary<ushort, RestoreCandidate> restoreCandidateBySlot = new();
+    private readonly HashSet<ushort> restorePicks = new();
+    private bool duplicatesTabOpen;
+    private bool rescanRequested;
 
     private readonly ArmoireTab armoireTab;
     private readonly CompressTab compressTab;
@@ -67,11 +75,33 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal DuplicateDetection.Result Duplicates => duplicates;
     internal bool SaddlebagAvailable => saddlebagAvailable;
 
+    // Ticks are frozen while a run is working from them.
+    internal bool BatchLocked => plugin.Runner.Running;
+
+    internal RestoreCandidate? RestoreCandidateAt(ushort slot) => restoreCandidateBySlot.GetValueOrDefault(slot);
+    internal bool IsRestorePicked(ushort slot) => restorePicks.Contains(slot);
+
+    internal void SetRestorePicked(ushort slot, bool picked)
+    {
+        if (picked) restorePicks.Add(slot);
+        else restorePicks.Remove(slot);
+    }
+
+    // Asks for a fresh scan the next time the window draws with no run active. Only
+    // refreshes lists that are already on screen; it never does the first scan itself.
+    public void RequestScan() => rescanRequested = hasScanned;
+
     // The outfit a dresser piece is folded into, 0 when it sits loose.
     internal uint OutfitOf(uint itemId) => outfitByPiece.GetValueOrDefault(itemId);
 
     public override void Draw()
     {
+        if (rescanRequested && !plugin.Runner.Running)
+        {
+            rescanRequested = false;
+            RunScan();
+        }
+
         DrawStatusBar();
         ImGui.Separator();
 
@@ -86,13 +116,18 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     private void DrawBody()
     {
+        duplicatesTabOpen = false;
         if (hasScanned) DrawHighlightLegend();
         using var tabs = ImRaii.TabBar("##arrtabs");
         if (!tabs) return;
 
         DrawResultTab(armoireTab.TabLabel, armoireTab.Draw);
         DrawResultTab(compressTab.TabLabel, compressTab.Draw);
-        DrawResultTab(duplicatesTab.TabLabel, duplicatesTab.Draw);
+        DrawResultTab(duplicatesTab.TabLabel, () =>
+        {
+            duplicatesTabOpen = true;
+            duplicatesTab.Draw();
+        });
         DrawResultTab(inventoryTab.TabLabel, inventoryTab.Draw);
         DrawResultTab(retainersTab.TabLabel, retainersTab.Draw);
         DrawTab(logTab.TabLabel, logTab.Draw);
@@ -114,22 +149,49 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         if (tab) draw();
     }
 
-    // The view's main action sits centred under the lists; the batch buttons join it there.
+    // The actions sit centred under the lists: Scan, and beside it the batch of the open
+    // tab when that tab has one. The accent marks the next thing to press: Scan until
+    // there is something ticked, then the batch.
     private void DrawFooter()
     {
         ImGui.Separator();
-        var size = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
-        ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - size.X) / 2) + ImGui.GetCursorPosX());
+        var style = ImGui.GetStyle();
+        var running = plugin.Runner.Running;
+        var showBatch = hasScanned && duplicatesTabOpen;
+        var batchReady = showBatch && restorePicks.Count > 0 && !running;
+
+        var scanSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
+        var batchLabel = $"Preview batch ({restorePicks.Count})";
+        var batchSize = new Vector2(
+            Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(batchLabel).X + style.FramePadding.X * 2), 0);
+        var width = scanSize.X + (showBatch ? style.ItemSpacing.X + batchSize.X : 0);
+        ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2) + ImGui.GetCursorPosX());
+
         // A scan mid-run would redraw the lists a batch is working from.
-        using (ImRaii.Disabled(plugin.Runner.Running))
+        using (ImRaii.Disabled(running))
         {
-            if (Theme.PrimaryButton("Scan", size)) RunScan();
+            if (batchReady ? ImGui.Button("Scan", scanSize) : Theme.PrimaryButton("Scan", scanSize)) RunScan();
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(plugin.Runner.Running
+            ImGui.SetTooltip(running
                 ? "Scan is locked while a run is active."
                 : "Read the dresser, armoire, bags and retainer data, and list what can be tidied up.");
+
+        if (!showBatch) return;
+        ImGui.SameLine();
+        using (ImRaii.Disabled(!batchReady))
+        {
+            if (Theme.PrimaryButton($"{batchLabel}###previewBatch", batchSize))
+                plugin.BatchPreview.Show(PickedRestoreCandidates());
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(running ? "A run is active."
+                : restorePicks.Count == 0 ? "Tick the dresser copies to take out first."
+                : "Show the list of moves. Nothing moves until you press Start there.");
     }
+
+    private List<RestoreCandidate> PickedRestoreCandidates() =>
+        restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList();
 
     private void DrawStatusBar()
     {
@@ -316,6 +378,14 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         saddlebagAvailable = bags.SaddlebagAvailable;
         duplicates = DuplicateDetection.Find(
             snapshot, bagEntries, plugin.Config.CachedRetainers, plugin.Cabinet.IsAlreadyStored, ItemKinds.IsGear);
+        restoreCandidates = DuplicateRestorePlan.Candidates(duplicates);
+        restoreCandidateBySlot.Clear();
+        restorePicks.Clear();
+        foreach (var candidate in restoreCandidates)
+        {
+            restoreCandidateBySlot[candidate.SlotIndex] = candidate;
+            if (candidate.SelectedByDefault) restorePicks.Add(candidate.SlotIndex);
+        }
         var grouped = InventoryGrouping.FilterAndGroup(
             bagEntries,
             entry => plugin.Cabinet.IsStorable(entry.ItemId));

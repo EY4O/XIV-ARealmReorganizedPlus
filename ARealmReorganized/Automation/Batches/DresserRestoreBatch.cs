@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using ARealmReorganized.Automation.Engine;
+
+namespace ARealmReorganized.Automation.Batches;
+
+// What the batch needs from the game. Kept behind an interface so the order of checks,
+// waits and moves can be tested without the game.
+public interface IDresserActions
+{
+    bool IsDresserOpen { get; }
+
+    // True while the dresser slot still holds exactly this item with these dyes.
+    bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1);
+
+    int FreeInventorySlots();
+
+    bool IsUnique(uint itemId);
+
+    // True when the item is unique and the player already carries one where we can see
+    // it, which the game refuses to double up.
+    bool AlreadyCarriesUnique(uint itemId);
+
+    // Asks the game to move the item in this dresser slot to the inventory. False when
+    // the game refused, in which case it sent nothing and the item has not moved.
+    bool Restore(ushort slot);
+
+    string ItemName(uint itemId);
+}
+
+// Takes the picked copies out of the Glamour Dresser, one at a time. Each copy is checked
+// to still be where the scan saw it, sent once at the pacer's rhythm, and then waited on
+// until the game shows the slot has changed. Nothing here can destroy an item: the only
+// move is dresser to inventory.
+public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer, ActionLog log, int freeSlotReserve)
+{
+    public const string Action = "Restore";
+
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromSeconds(10);
+
+    private const int MaxSpaceRefusalsInARow = 3;
+
+    private int restored;
+    private int skipped;
+    private int refused;
+    private int refusedForSpaceInARow;
+    private string? endedEarly;
+
+    public IReadOnlyList<RunStep> Build(IReadOnlyList<RestoreCandidate> picks)
+    {
+        var steps = new List<RunStep>(picks.Count * 2 + 1);
+        foreach (var pick in picks)
+        {
+            var name = game.ItemName(pick.ItemId);
+            var state = new PickState();
+            steps.Add(new RunStep($"Restore {name}", () => Send(pick, name, state), SendTimeout));
+            steps.Add(new RunStep($"Confirm {name}", () => Confirm(pick, name, state), ConfirmTimeout));
+        }
+        steps.Add(new RunStep("Finish", () => Finish(picks.Count), SendTimeout));
+        return steps;
+    }
+
+    private StepResult Send(RestoreCandidate pick, string name, PickState state)
+    {
+        if (endedEarly != null)
+        {
+            state.Skip = true;
+            return StepResult.Done;
+        }
+
+        RequireDresser();
+        if (!game.SlotHolds(pick.SlotIndex, pick.ItemId, pick.Stain0, pick.Stain1))
+            throw new InvalidOperationException(
+                $"Dresser slot {pick.SlotIndex} no longer holds {name}. Scan again before the next batch.");
+
+        var free = game.FreeInventorySlots();
+        if (free <= freeSlotReserve)
+        {
+            endedEarly = $"{free} free inventory slots left; the batch keeps {freeSlotReserve}.";
+            state.Skip = true;
+            return StepResult.Done;
+        }
+
+        if (game.AlreadyCarriesUnique(pick.ItemId))
+        {
+            log.Record(Action, "Skipped", "Unique item, and you already carry one. It stays in the dresser.", name);
+            state.Skip = true;
+            skipped++;
+            return StepResult.Done;
+        }
+
+        if (!pacer.TryAcquire(Action)) return StepResult.Wait;
+
+        if (!game.Restore(pick.SlotIndex))
+        {
+            Refused(pick, name, state, free);
+            return StepResult.Done;
+        }
+
+        refusedForSpaceInARow = 0;
+        log.Record(Action, "Sent", $"Dresser slot {pick.SlotIndex} to the inventory.", name);
+        return StepResult.Done;
+    }
+
+    // A refusal means the game sent nothing, so the copy is still in the dresser and it is
+    // safe to leave it there and carry on. The game does not say why it refused: for a
+    // unique item it found another copy on the character, which is about that item alone;
+    // for anything else it found no room, and a few of those in a row end the batch
+    // rather than asking again for every copy that is left.
+    private void Refused(RestoreCandidate pick, string name, PickState state, int free)
+    {
+        state.Skip = true;
+        skipped++;
+        refused++;
+
+        if (game.IsUnique(pick.ItemId))
+        {
+            log.Record(Action, "Refused",
+                "The game refused: this item is unique, and the game finds a copy that you already hold. It stays in the dresser.",
+                name);
+            return;
+        }
+
+        log.Record(Action, "Refused",
+            $"The game refused with {free} free inventory slots. The Armoury Chest section for this item may be full. " +
+            "It stays in the dresser.",
+            name);
+        if (++refusedForSpaceInARow >= MaxSpaceRefusalsInARow)
+            endedEarly = $"The game refused {MaxSpaceRefusalsInARow} moves in a row for lack of room.";
+    }
+
+    // The move is only done once the game itself shows the slot changed. Until then the
+    // next copy does not start; if it never shows, the step times out and the run halts.
+    private StepResult Confirm(RestoreCandidate pick, string name, PickState state)
+    {
+        if (state.Skip) return StepResult.Done;
+        if (game.SlotHolds(pick.SlotIndex, pick.ItemId, pick.Stain0, pick.Stain1)) return StepResult.Wait;
+
+        restored++;
+        log.Record(Action, "Done", $"Left dresser slot {pick.SlotIndex}.", name);
+        return StepResult.Done;
+    }
+
+    private StepResult Finish(int picked)
+    {
+        var left = picked - restored - skipped;
+        var skippedText = refused > 0 ? $"{skipped} skipped ({refused} refused by the game)" : $"{skipped} skipped";
+        var summary = $"{restored} moved to the inventory, {skippedText}, {left} not started.";
+        log.Record(Action, endedEarly != null ? "Ended early" : "Batch done",
+            endedEarly != null ? $"{endedEarly} {summary}" : summary);
+        return StepResult.Done;
+    }
+
+    private void RequireDresser()
+    {
+        if (!game.IsDresserOpen)
+            throw new InvalidOperationException("The Glamour Dresser was closed. Open it before you resume.");
+    }
+
+    private sealed class PickState
+    {
+        public bool Skip;
+    }
+}

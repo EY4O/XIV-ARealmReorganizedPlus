@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using ARealmReorganized.Automation;
+using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Automation.Engine;
+using ARealmReorganized.Automation.Game;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Services;
 using ARealmReorganized.UI;
@@ -17,10 +19,14 @@ public sealed class Plugin : IDalamudPlugin
     public const string Name = "A Realm Reorganized+";
     private const string MainCommand = "/arr";
 
+    // A batch that fills the inventory stops while this many slots are still free.
+    public const int FreeSlotReserve = 5;
+
     public Configuration Config { get; }
     public WindowSystem Windows { get; } = new("ARealmReorganizedPlus");
     public MainWindow MainWindow { get; }
     public ConfigWindow ConfigWindow { get; }
+    public BatchPreviewWindow BatchPreview { get; }
 
     public ICabinetService Cabinet { get; }
     public IGlamourDresserService Dresser { get; }
@@ -34,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     public ActionPacer Pacing { get; }
     public ActionLog ActionLog { get; } = new();
     public TaskRunner Runner { get; }
+    internal DresserActions DresserActions { get; } = new();
 
     private uint lastTerritory;
 
@@ -58,8 +65,10 @@ public sealed class Plugin : IDalamudPlugin
 
         MainWindow = new MainWindow(this);
         ConfigWindow = new ConfigWindow(this);
+        BatchPreview = new BatchPreviewWindow(this);
         Windows.AddWindow(MainWindow);
         Windows.AddWindow(ConfigWindow);
+        Windows.AddWindow(BatchPreview);
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
@@ -157,6 +166,12 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
+    public bool StartDuplicateRestore(IReadOnlyList<RestoreCandidate> picks)
+    {
+        var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog, FreeSlotReserve);
+        return StartRun("Duplicates out of dresser", batch.Build(picks));
+    }
+
     // Every halt lands here, the runner's own included, so each one is logged and said in
     // chat where it is seen even with the window shut.
     private void OnHalted(string reason)
@@ -171,6 +186,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (Runner.Running) return;
         ActionLog.Record("Run", "Ended", status);
+
+        // Whatever the run moved, the lists on screen were drawn before it.
+        MainWindow.RequestScan();
     }
 
     // A run assumes the character stays where it started. Leaving the zone or the game
