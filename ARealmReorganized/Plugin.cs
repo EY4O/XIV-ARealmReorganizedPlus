@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using ARealmReorganized.Automation;
+using ARealmReorganized.Automation.Engine;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Services;
 using ARealmReorganized.UI;
@@ -25,6 +28,15 @@ public sealed class Plugin : IDalamudPlugin
     internal RetainerCacheService Retainers { get; }
     internal InventoryHighlighter Highlighter { get; }
 
+    // One of each for the whole plugin: a single stop, a single rhythm and a single run
+    // at a time, whichever batch is asking.
+    public HaltSwitch Halt { get; } = new();
+    public ActionPacer Pacing { get; }
+    public ActionLog ActionLog { get; } = new();
+    public TaskRunner Runner { get; }
+
+    private uint lastTerritory;
+
     public Plugin(IDalamudPluginInterface pi)
     {
         pi.Create<Service>();
@@ -39,6 +51,11 @@ public sealed class Plugin : IDalamudPlugin
         Retainers = new RetainerCacheService(this);
         Highlighter = new InventoryHighlighter(pi);
 
+        Pacing = new ActionPacer(Halt, ActionPacer.HumanSpeed());
+        Runner = new TaskRunner(Halt);
+        Runner.Changed += OnRunChanged;
+        Halt.Halted += OnHalted;
+
         MainWindow = new MainWindow(this);
         ConfigWindow = new ConfigWindow(this);
         Windows.AddWindow(MainWindow);
@@ -46,7 +63,8 @@ public sealed class Plugin : IDalamudPlugin
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open A Realm Reorganized+. \"/arr config\" opens the settings.",
+            HelpMessage = "Open A Realm Reorganized+. \"/arr config\" opens the settings, " +
+                          "\"/arr stop\" halts a run at once and \"/arr resume\" clears the halt.",
         });
 
         Service.PluginInterface.UiBuilder.Draw += Windows.Draw;
@@ -58,6 +76,9 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         Service.Framework.Update -= OnFrameworkUpdate;
+        Runner.Stop("Plugin unloaded");
+        Runner.Changed -= OnRunChanged;
+        Halt.Halted -= OnHalted;
         Service.PluginInterface.UiBuilder.Draw -= Windows.Draw;
         Service.PluginInterface.UiBuilder.OpenMainUi -= OpenMain;
         Service.PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfig;
@@ -90,14 +111,86 @@ public sealed class Plugin : IDalamudPlugin
             case "settings":
                 ToggleConfig();
                 break;
+            case "stop":
+                EmergencyStop("/arr stop");
+                break;
+            case "resume":
+                Resume();
+                break;
+            case "test":
+                StartRun("Test run", DryRun.Build(Pacing, ActionLog));
+                break;
             default:
                 MainWindow.Toggle();
                 break;
         }
     }
 
+    // Halts at once, whether or not anything is running, and stays halted until Resume.
+    public void EmergencyStop(string reason) => Halt.Halt(reason);
+
+    public void Resume()
+    {
+        if (!Halt.IsHalted) return;
+        ActionLog.Record("Stop", "Resumed", $"Halt cleared (was: {Halt.Reason}).");
+        Halt.Reset();
+        Service.ChatGui.Print("Halt cleared.", Name, null);
+    }
+
+    // The one way a run starts. Returns false, with the reason in chat and in the log,
+    // when it could not.
+    public bool StartRun(string name, IEnumerable<RunStep> steps)
+    {
+        var refusal = Halt.IsHalted ? "Halted. Check the game, then clear the halt with Resume."
+            : Runner.Running ? "Another run is active."
+            : !Service.ClientState.IsLoggedIn ? "Not logged in."
+            : null;
+        if (refusal != null)
+        {
+            ActionLog.Record("Run", "Not started", refusal, name);
+            Service.ChatGui.PrintError($"{name} not started: {refusal}", Name, null);
+            return false;
+        }
+
+        ActionLog.Record("Run", "Started", "", name);
+        Runner.Start(steps);
+        return true;
+    }
+
+    // Every halt lands here, the runner's own included, so each one is logged and said in
+    // chat where it is seen even with the window shut.
+    private void OnHalted(string reason)
+    {
+        ActionLog.Record("Stop", "Halted", reason);
+        Service.ChatGui.PrintError($"Halted: {reason}", Name, null);
+    }
+
+    // The runner reports every step; the log only wants how a run ended, since the steps
+    // write their own lines.
+    private void OnRunChanged(string status)
+    {
+        if (Runner.Running) return;
+        ActionLog.Record("Run", "Ended", status);
+    }
+
+    // A run assumes the character stays where it started. Leaving the zone or the game
+    // mid-run means the windows it was working in are gone.
+    private void WatchForInterruptions()
+    {
+        var territory = (uint)Service.ClientState.TerritoryType;
+        var zoneChanged = territory != lastTerritory;
+        lastTerritory = territory;
+        if (!Runner.Running) return;
+
+        if (!Service.ClientState.IsLoggedIn) EmergencyStop("Logged out during a run.");
+        else if (zoneChanged) EmergencyStop("Zone changed during a run.");
+    }
+
     private void OnFrameworkUpdate(IFramework _)
     {
+        WatchForInterruptions();
+        Runner.Tick();
+
         if (!Service.ClientState.IsLoggedIn) return;
         Dresser.RefreshCacheIfLive();
         Cabinet.RefreshCacheIfLive();

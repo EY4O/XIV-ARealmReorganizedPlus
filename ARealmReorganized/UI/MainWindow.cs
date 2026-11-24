@@ -39,6 +39,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private readonly DuplicatesTab duplicatesTab;
     private readonly InventoryTab inventoryTab;
     private readonly RetainersTab retainersTab;
+    private readonly LogTab logTab;
     private readonly AboutTab aboutTab;
 
     public MainWindow(Plugin plugin) : base("A Realm Reorganized+##main")
@@ -52,6 +53,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         duplicatesTab = new DuplicatesTab(this);
         inventoryTab = new InventoryTab(this);
         retainersTab = new RetainersTab(plugin, this);
+        logTab = new LogTab(plugin);
         aboutTab = new AboutTab();
     }
 
@@ -93,6 +95,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         DrawResultTab(duplicatesTab.TabLabel, duplicatesTab.Draw);
         DrawResultTab(inventoryTab.TabLabel, inventoryTab.Draw);
         DrawResultTab(retainersTab.TabLabel, retainersTab.Draw);
+        DrawTab(logTab.TabLabel, logTab.Draw);
         DrawTab(aboutTab.TabLabel, aboutTab.Draw);
     }
 
@@ -117,8 +120,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         ImGui.Separator();
         var size = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
         ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - size.X) / 2) + ImGui.GetCursorPosX());
-        if (Theme.PrimaryButton("Scan", size)) RunScan();
-        Tip("Read the dresser, armoire, bags and retainer data, and list what can be tidied up.");
+        // A scan mid-run would redraw the lists a batch is working from.
+        using (ImRaii.Disabled(plugin.Runner.Running))
+        {
+            if (Theme.PrimaryButton("Scan", size)) RunScan();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(plugin.Runner.Running
+                ? "Scan is locked while a run is active."
+                : "Read the dresser, armoire, bags and retainer data, and list what can be tidied up.");
     }
 
     private void DrawStatusBar()
@@ -142,12 +152,41 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         ImGui.TextUnformatted("Status:");
         ImGui.SameLine();
-        Theme.Pill(hasScanned ? "Idle" : "Not scanned", hasScanned ? Tone.Neutral : Tone.Warning);
-        Tip(hasScanned ? "Nothing is running." : "Press Scan to list what can be tidied up.");
+        // Room is kept for the longest status so STOP never moves while the text changes.
+        var pillStart = ImGui.GetCursorPosX();
+        var (status, tone, detail) = RunStatus();
+        Theme.Pill(status, tone);
+        Tip(detail);
+        ImGui.SameLine(pillStart + Theme.PillWidth("Not scanned") + ImGui.GetStyle().ItemSpacing.X);
+
+        if (plugin.Halt.IsHalted)
+        {
+            if (ImGuiComponents.IconButton("headerResume", FontAwesomeIcon.Undo)) plugin.Resume();
+            Tip("Resume: clear the halt. Look at the game and close leftover windows first.");
+        }
+        else
+        {
+            // Always there, running or not: stopping must never depend on finding the right moment.
+            if (Theme.DangerIconButton("headerStop", FontAwesomeIcon.Stop)) plugin.EmergencyStop("STOP button");
+            Tip("STOP: halt at once. Nothing moves again until you resume.");
+        }
         Divider();
 
         if (ImGuiComponents.IconButton("headerSettings", FontAwesomeIcon.Cog)) plugin.ToggleConfig();
         Tip("Settings.");
+    }
+
+    // What the pill says and why, in order of what matters most to know.
+    private (string Status, Tone Tone, string Detail) RunStatus()
+    {
+        var runner = plugin.Runner;
+        if (plugin.Halt.IsHalted)
+            return ("Halted", Tone.Danger, $"{plugin.Halt.Reason}\nLook at the game, then press Resume.");
+        if (runner.Running)
+            return ("Running", Tone.Accent, $"{runner.Status}\n{runner.CompletedSteps} of {runner.TotalSteps} steps done.");
+        if (!hasScanned)
+            return ("Not scanned", Tone.Warning, "Press Scan to list what can be tidied up.");
+        return ("Idle", Tone.Neutral, "Nothing is running.");
     }
 
     // While the game still holds the data there's nothing to warn about, so the count only

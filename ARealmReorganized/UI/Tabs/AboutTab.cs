@@ -10,6 +10,8 @@ internal sealed class AboutTab
     [
         ("/arr", "Open or close this window."),
         ("/arr config", "Open or close the settings."),
+        ("/arr stop", "Halt a run at once."),
+        ("/arr resume", "Clear the halt."),
     ];
 
     public string TabLabel => "About###about";
