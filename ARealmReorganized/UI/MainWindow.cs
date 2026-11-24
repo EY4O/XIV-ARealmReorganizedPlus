@@ -39,7 +39,14 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private IReadOnlyList<RestoreCandidate> restoreCandidates = Array.Empty<RestoreCandidate>();
     private readonly Dictionary<ushort, RestoreCandidate> restoreCandidateBySlot = new();
     private readonly HashSet<ushort> restorePicks = new();
-    private bool duplicatesTabOpen;
+
+    // The carried copies offered for the armoire batch, and the ticked ones by bag slot.
+    private IReadOnlyList<StoreCandidate> storeCandidates = Array.Empty<StoreCandidate>();
+    private readonly HashSet<int> storePicks = new();
+
+    // Which batch the open tab offers, for the footer drawn after it.
+    private enum BatchKind { None, Duplicates, Store }
+    private BatchKind openBatch;
     private bool rescanRequested;
 
     private readonly ArmoireTab armoireTab;
@@ -87,6 +94,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         else restorePicks.Remove(slot);
     }
 
+    internal IReadOnlyList<StoreCandidate> StoreCandidates => storeCandidates;
+    internal bool IsStorePicked(int key) => storePicks.Contains(key);
+
+    internal void SetStorePicked(int key, bool picked)
+    {
+        if (picked) storePicks.Add(key);
+        else storePicks.Remove(key);
+    }
+
     // Asks for a fresh scan the next time the window draws with no run active. Only
     // refreshes lists that are already on screen; it never does the first scan itself.
     public void RequestScan() => rescanRequested = hasScanned;
@@ -116,7 +132,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     private void DrawBody()
     {
-        duplicatesTabOpen = false;
+        openBatch = BatchKind.None;
         if (hasScanned) DrawHighlightLegend();
         using var tabs = ImRaii.TabBar("##arrtabs");
         if (!tabs) return;
@@ -125,10 +141,14 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         DrawResultTab(compressTab.TabLabel, compressTab.Draw);
         DrawResultTab(duplicatesTab.TabLabel, () =>
         {
-            duplicatesTabOpen = true;
+            openBatch = BatchKind.Duplicates;
             duplicatesTab.Draw();
         });
-        DrawResultTab(inventoryTab.TabLabel, inventoryTab.Draw);
+        DrawResultTab(inventoryTab.TabLabel, () =>
+        {
+            openBatch = BatchKind.Store;
+            inventoryTab.Draw();
+        });
         DrawResultTab(retainersTab.TabLabel, retainersTab.Draw);
         DrawTab(logTab.TabLabel, logTab.Draw);
         DrawTab(aboutTab.TabLabel, aboutTab.Draw);
@@ -157,11 +177,17 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         ImGui.Separator();
         var style = ImGui.GetStyle();
         var running = plugin.Runner.Running;
-        var showBatch = hasScanned && duplicatesTabOpen;
-        var batchReady = showBatch && restorePicks.Count > 0 && !running;
+        var picks = openBatch switch
+        {
+            BatchKind.Duplicates => restorePicks.Count,
+            BatchKind.Store => storePicks.Count,
+            _ => 0,
+        };
+        var showBatch = hasScanned && openBatch != BatchKind.None;
+        var batchReady = showBatch && picks > 0 && !running;
 
         var scanSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
-        var batchLabel = $"Preview batch ({restorePicks.Count})";
+        var batchLabel = $"Preview batch ({picks})";
         var batchSize = new Vector2(
             Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(batchLabel).X + style.FramePadding.X * 2), 0);
         var width = scanSize.X + (showBatch ? style.ItemSpacing.X + batchSize.X : 0);
@@ -182,16 +208,18 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         using (ImRaii.Disabled(!batchReady))
         {
             if (Theme.PrimaryButton($"{batchLabel}###previewBatch", batchSize))
-                plugin.BatchPreview.Show(PickedRestoreCandidates());
+                plugin.BatchPreview.Show(BuildPreview());
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(running ? "A run is active."
-                : restorePicks.Count == 0 ? "Tick the dresser copies to take out first."
-                : "Show the list of moves. Nothing moves until you press Start there.");
+                : picks > 0 ? "Show the list of moves. Nothing moves until you press Start there."
+                : openBatch == BatchKind.Duplicates ? "Tick the dresser copies to take out first."
+                : "Tick the items to store first.");
     }
 
-    private List<RestoreCandidate> PickedRestoreCandidates() =>
-        restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList();
+    private BatchPreview BuildPreview() => openBatch == BatchKind.Duplicates
+        ? plugin.PreviewDuplicateRestore(restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList())
+        : plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList());
 
     private void DrawStatusBar()
     {
@@ -385,6 +413,12 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         {
             restoreCandidateBySlot[candidate.SlotIndex] = candidate;
             if (candidate.SelectedByDefault) restorePicks.Add(candidate.SlotIndex);
+        }
+        storeCandidates = ArmoireStorePlan.Candidates(plugin.ArmoireActions.ReadCarried());
+        storePicks.Clear();
+        foreach (var candidate in storeCandidates)
+        {
+            if (candidate.SelectedByDefault) storePicks.Add(candidate.Item.Key);
         }
         var grouped = InventoryGrouping.FilterAndGroup(
             bagEntries,

@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Numerics;
+using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
@@ -44,12 +46,60 @@ internal sealed class InventoryTab
 
     private void DrawSection(string label, InventorySource source)
     {
+        // The armoire window takes items from the bags and the armoury chest, so those
+        // get a tick for the batch. It has no entry for the saddlebag; those stay a list.
+        if (source != InventorySource.Saddlebag)
+        {
+            DrawStoreSection(label, source);
+            return;
+        }
+
         if (!main.InventoryBySource.TryGetValue(source, out var itemsInSection)) return;
 
         var headerLabel = $"{label} ({itemsInSection.Count})###invsection{source}";
         if (!ImGui.CollapsingHeader(headerLabel, ImGuiTreeNodeFlags.DefaultOpen)) return;
 
+        MainWindow.TextDisabledWrapped("The armoire cannot take items from the saddlebag. Move them to your inventory first.");
         foreach (var entry in itemsInSection)
             main.DrawItemRow(entry);
+    }
+
+    private void DrawStoreSection(string label, InventorySource source)
+    {
+        var candidates = main.StoreCandidates.Where(c => SourceOf(c) == source).ToList();
+        if (candidates.Count == 0) return;
+
+        var headerLabel = $"{label} ({candidates.Count})###invsection{source}";
+        if (!ImGui.CollapsingHeader(headerLabel, ImGuiTreeNodeFlags.DefaultOpen)) return;
+
+        foreach (var candidate in candidates)
+            DrawStoreCandidate(candidate);
+    }
+
+    private static InventorySource SourceOf(StoreCandidate candidate) =>
+        candidate.Item.Location == StoreLocation.Inventory ? InventorySource.Inventory : InventorySource.Armoury;
+
+    // The tick that puts this item in the batch, its name, and what storing it would cost.
+    private void DrawStoreCandidate(StoreCandidate candidate)
+    {
+        var key = candidate.Item.Key;
+        var picked = main.IsStorePicked(key);
+        using (ImRaii.Disabled(main.BatchLocked))
+        {
+            if (ImGui.Checkbox($"##store{key}", ref picked)) main.SetStorePicked(key, picked);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(candidate.Note.Length == 0
+                ? "Ticked items are stored in the armoire."
+                : $"{candidate.Note}\nNot ticked by default.");
+
+        ImGui.SameLine();
+        ImGui.TextUnformatted(main.ResolveItemName(candidate.Item.ItemId));
+        if (candidate.Note.Length == 0) return;
+
+        ImGui.SameLine();
+        using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
+        using (ImRaii.TextWrapPos(0f))
+            ImGui.TextUnformatted(candidate.Note);
     }
 }

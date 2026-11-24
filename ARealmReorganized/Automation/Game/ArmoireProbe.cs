@@ -1,0 +1,362 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using Dalamud.Game.Addon.Lifecycle;
+using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
+using Dalamud.Game.NativeWrapper;
+using Dalamud.Hooking;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+
+namespace ARealmReorganized.Automation.Game;
+
+// A recorder, not an actor: while it runs it writes down which game windows open, what
+// they hold, and what each click sends, so the armoire's own store path can be read off a
+// store done by hand. It changes nothing in the game. The one hook it places passes every
+// call straight through, and exists only between start and stop.
+internal sealed unsafe class ArmoireProbe : IDisposable
+{
+    private const int MaxLines = 6000;
+    private static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(5);
+
+    // Windows whose contents are worth writing out in full. Everything else is only named.
+    private static readonly string[] DetailedAddons = ["Cabinet", "SelectString", "SelectYesno", "SelectIconString", "ContextMenu", "ContextIconMenu", "InputNumeric"];
+
+    // Windows that fire constantly and say nothing about the armoire.
+    private static readonly string[] IgnoredAddons = ["ChatLog", "NamePlate", "Talk", "ScreenLog", "FlyText", "Tooltip", "ItemDetail", "ActionDetail", "Hud", "Minimap", "NaviMap"];
+
+    private readonly Plugin plugin;
+    private readonly StringBuilder text = new();
+    private readonly Stopwatch clock = new();
+    private Hook<AtkUnitBase.Delegates.FireCallback>? callbackHook;
+    private int lines;
+
+    public ArmoireProbe(Plugin plugin)
+    {
+        this.plugin = plugin;
+    }
+
+    public bool Recording { get; private set; }
+
+    public void Toggle()
+    {
+        if (Recording) Stop("stopped by /arr probe");
+        else Start();
+    }
+
+    // Called every frame, so a forgotten recording ends by itself.
+    public void Tick()
+    {
+        if (!Recording) return;
+        if (clock.Elapsed > MaxDuration) Stop("time limit reached");
+        else if (lines >= MaxLines) Stop("line limit reached");
+    }
+
+    public void Dispose()
+    {
+        if (Recording) Stop("plugin unloaded");
+    }
+
+    private void Start()
+    {
+        text.Clear();
+        lines = 0;
+        clock.Restart();
+        Recording = true;
+
+        Write($"armoire probe, {Plugin.Name} {Service.PluginInterface.Manifest.AssemblyVersion}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Write("read-only: nothing is sent to the game by this recording");
+        WriteSection("visible windows at start");
+        DumpVisibleAddons();
+        WriteSection("armoire-eligible items carried at start");
+        DumpEligibleItems();
+        WriteSection("events");
+
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, OnSetup);
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PostRefresh, OnRefresh);
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PreFinalize, OnFinalize);
+        Service.AddonLifecycle.RegisterListener(AddonEvent.PostReceiveEvent, OnReceiveEvent);
+
+        try
+        {
+            callbackHook = Service.Interop.HookFromAddress<AtkUnitBase.Delegates.FireCallback>(
+                (nint)AtkUnitBase.MemberFunctionPointers.FireCallback, FireCallbackDetour);
+            callbackHook.Enable();
+        }
+        catch (Exception ex)
+        {
+            Write($"could not watch window callbacks: {ex.Message}");
+            Service.Log.Error(ex, "Probe: could not hook FireCallback.");
+        }
+
+        Service.ChatGui.Print(
+            "Probe recording. Store one item in the armoire by hand, then type /arr probe again.", Plugin.Name, null);
+    }
+
+    private void Stop(string reason)
+    {
+        Service.AddonLifecycle.UnregisterListener(OnSetup, OnRefresh, OnFinalize, OnReceiveEvent);
+        callbackHook?.Dispose();
+        callbackHook = null;
+
+        WriteSection("armoire-eligible items carried at stop");
+        DumpEligibleItems();
+        Write($"end: {reason}");
+        Recording = false;
+
+        try
+        {
+            var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "probe");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, $"armoire-probe-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
+            Service.ChatGui.Print($"Probe saved ({lines} lines): {path}", Plugin.Name, null);
+        }
+        catch (Exception ex)
+        {
+            Service.ChatGui.PrintError($"Probe could not be saved: {ex.Message}", Plugin.Name, null);
+            Service.Log.Error(ex, "Probe: save failed.");
+        }
+        text.Clear();
+    }
+
+    // ---------------------------------------------------------------- listeners
+
+    private void OnSetup(AddonEvent type, AddonArgs args) => Guarded(() =>
+    {
+        var name = args.AddonName;
+        if (Ignored(name)) return;
+        Write($"open    {name}");
+        if (!Detailed(name)) return;
+        DumpValues(args.Addon.AtkValues, "  ");
+        DumpTree((AtkUnitBase*)args.Addon.Address);
+    });
+
+    private void OnRefresh(AddonEvent type, AddonArgs args) => Guarded(() =>
+    {
+        var name = args.AddonName;
+        if (!Detailed(name)) return;
+        Write($"refresh {name}");
+        if (args is AddonRefreshArgs refresh) DumpValues(refresh.AtkValueEnumerable, "  ");
+    });
+
+    private void OnFinalize(AddonEvent type, AddonArgs args) => Guarded(() =>
+    {
+        if (!Ignored(args.AddonName)) Write($"close   {args.AddonName}");
+    });
+
+    private void OnReceiveEvent(AddonEvent type, AddonArgs args) => Guarded(() =>
+    {
+        if (args is not AddonReceiveEventArgs received || Ignored(args.AddonName)) return;
+        var eventType = (AtkEventType)received.AtkEventType;
+        var eventName = eventType.ToString();
+        if (eventName.Contains("MouseMove") || eventName.Contains("MouseOver") || eventName.Contains("MouseOut")
+            || eventName.Contains("Timer") || eventName.Contains("Timeline") || eventName.Contains("Focus"))
+            return;
+
+        var node = received.AtkEvent == nint.Zero ? null : ((AtkEvent*)received.AtkEvent)->Node;
+        var nodeText = node == null ? "" : $" node=#{node->NodeId}";
+        Write($"event   {args.AddonName} {eventName}({(int)eventType}) param={received.EventParam}{nodeText} data={Hex(received.AtkEventData, 24)}");
+    });
+
+    private bool FireCallbackDetour(AtkUnitBase* unit, uint valueCount, AtkValue* values, bool close)
+    {
+        if (Recording && unit != null)
+        {
+            Guarded(() =>
+            {
+                var name = unit->NameString;
+                if (Ignored(name)) return;
+                var parts = new List<string>();
+                for (var i = 0; i < valueCount && i < 16 && values != null; i++)
+                    parts.Add(Describe(new AtkValuePtr((nint)(&values[i]))));
+                Write($"callback {name} close={close} [{string.Join(", ", parts)}]");
+            });
+        }
+        return callbackHook!.Original(unit, valueCount, values, close);
+    }
+
+    // ---------------------------------------------------------------- dumps
+
+    private void DumpVisibleAddons()
+    {
+        var stage = AtkStage.Instance();
+        if (stage == null || stage->RaptureAtkUnitManager == null) return;
+        var units = &stage->RaptureAtkUnitManager->AtkUnitManager.AllLoadedUnitsList;
+        if (units->Count > units->Entries.Length) return;
+
+        var names = new List<string>();
+        for (var i = 0; i < units->Count; i++)
+        {
+            var unit = units->Entries[i].Value;
+            if (unit == null || !unit->IsVisible) continue;
+            var name = unit->NameString;
+            if (Ignored(name)) continue;
+            names.Add(name);
+        }
+        Write(string.Join(", ", names));
+
+        for (var i = 0; i < units->Count; i++)
+        {
+            var unit = units->Entries[i].Value;
+            if (unit == null || !unit->IsVisible || !Detailed(unit->NameString)) continue;
+            Write($"open    {unit->NameString} (already open)");
+            DumpValues(new AtkUnitBasePtr((nint)unit).AtkValues, "  ");
+            DumpTree(unit);
+        }
+    }
+
+    private void DumpValues(IEnumerable<AtkValuePtr> values, string indent)
+    {
+        var index = 0;
+        foreach (var value in values)
+        {
+            if (index >= 400)
+            {
+                Write($"{indent}values: more than 400, rest left out");
+                break;
+            }
+            var described = Describe(value);
+            if (described != "null") Write($"{indent}value[{index}] {described}");
+            index++;
+        }
+        Write($"{indent}values: {index}");
+    }
+
+    private static string Describe(AtkValuePtr value)
+    {
+        if (value.IsNull) return "null";
+        var content = value.GetValue();
+        if (content == null) return "null";
+        var shown = content.ToString() ?? "";
+        if (shown.Length > 80) shown = shown[..80] + "...";
+        return $"{value.ValueType}:{Clean(shown)}";
+    }
+
+    private void DumpTree(AtkUnitBase* unit)
+    {
+        if (unit == null) return;
+        Write($"  tree of {unit->NameString}");
+        DumpNodes(&unit->UldManager, 2);
+    }
+
+    private void DumpNodes(AtkUldManager* manager, int depth)
+    {
+        if (manager == null || manager->NodeList == null || manager->NodeListCount > 1000 || depth > 7) return;
+        var indent = new string(' ', depth * 2);
+        for (var i = 0; i < manager->NodeListCount; i++)
+        {
+            var node = manager->NodeList[i];
+            if (node == null) continue;
+
+            var line = new StringBuilder($"{indent}#{node->NodeId} {node->Type}");
+            if (!node->IsVisible()) line.Append(" hidden");
+
+            var component = node->GetAsAtkComponentNode();
+            if (component != null && component->Component != null)
+                line.Append($" component={component->Component->GetComponentType()}");
+
+            if (node->Type == NodeType.Text)
+            {
+                var label = Clean(node->GetAsAtkTextNode()->NodeText.ToString());
+                if (label.Length > 60) label = label[..60] + "...";
+                if (label.Length > 0) line.Append($" text=\"{label}\"");
+            }
+
+            var events = new List<string>();
+            var count = 0;
+            for (var evt = node->AtkEventManager.Event; evt != null && count < 32; evt = evt->NextEvent, count++)
+                events.Add($"{evt->State.EventType}/{evt->Param}");
+            if (events.Count > 0) line.Append($" events=[{string.Join(", ", events)}]");
+
+            Write(line.ToString());
+            if (component != null && component->Component != null)
+                DumpNodes(&component->Component->UldManager, depth + 1);
+        }
+    }
+
+    // Which eligible items are where, so the start and stop lists show which one was stored.
+    private void DumpEligibleItems()
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null) return;
+        InventoryType[] containers =
+        [
+            InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+            InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody,
+            InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar,
+            InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
+        ];
+
+        var found = 0;
+        foreach (var type in containers)
+        {
+            var container = manager->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) continue;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot == null || slot->ItemId == 0 || !plugin.Eligibility.IsEligible(slot->ItemId)) continue;
+                plugin.Eligibility.TryGetCabinetId(slot->ItemId, out var cabinetId);
+                Write($"{type}[{i}] item={slot->ItemId} cabinet={cabinetId} stored={plugin.Cabinet.IsAlreadyStored(slot->ItemId)} \"{plugin.DresserActions.ItemName(slot->ItemId)}\"");
+                found++;
+            }
+        }
+        Write($"eligible items carried: {found}");
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static bool Detailed(string name)
+    {
+        foreach (var fragment in DetailedAddons)
+            if (name.Contains(fragment, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private static bool Ignored(string name)
+    {
+        if (name.Length == 0 || name[0] == '_') return true;
+        foreach (var fragment in IgnoredAddons)
+            if (name.Contains(fragment, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private static string Hex(nint address, int length)
+    {
+        if (address == nint.Zero) return "none";
+        return Convert.ToHexString(new ReadOnlySpan<byte>((void*)address, length));
+    }
+
+    private static string Clean(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var c in value) builder.Append(char.IsControl(c) ? ' ' : c);
+        return builder.ToString().Trim();
+    }
+
+    private void WriteSection(string title) => Write($"--- {title}");
+
+    private void Write(string line)
+    {
+        if (lines >= MaxLines + 200) return;
+        text.Append($"{clock.Elapsed.TotalSeconds,8:F3}  ").AppendLine(line);
+        lines++;
+    }
+
+    // A recorder must never be the thing that breaks the game's own call.
+    private void Guarded(Action action)
+    {
+        if (!Recording) return;
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            Write($"probe error: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+}

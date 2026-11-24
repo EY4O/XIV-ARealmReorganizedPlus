@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ARealmReorganized.Automation;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Automation.Engine;
@@ -41,6 +42,8 @@ public sealed class Plugin : IDalamudPlugin
     public ActionLog ActionLog { get; } = new();
     public TaskRunner Runner { get; }
     internal DresserActions DresserActions { get; } = new();
+    internal ArmoireActions ArmoireActions { get; }
+    internal ArmoireProbe Probe { get; }
 
     private uint lastTerritory;
 
@@ -60,12 +63,14 @@ public sealed class Plugin : IDalamudPlugin
 
         Pacing = new ActionPacer(Halt, ActionPacer.HumanSpeed());
         Runner = new TaskRunner(Halt);
+        Probe = new ArmoireProbe(this);
+        ArmoireActions = new ArmoireActions(this);
         Runner.Changed += OnRunChanged;
         Halt.Halted += OnHalted;
 
         MainWindow = new MainWindow(this);
         ConfigWindow = new ConfigWindow(this);
-        BatchPreview = new BatchPreviewWindow(this);
+        BatchPreview = new BatchPreviewWindow();
         Windows.AddWindow(MainWindow);
         Windows.AddWindow(ConfigWindow);
         Windows.AddWindow(BatchPreview);
@@ -86,6 +91,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Service.Framework.Update -= OnFrameworkUpdate;
         Runner.Stop("Plugin unloaded");
+        Probe.Dispose();
         Runner.Changed -= OnRunChanged;
         Halt.Halted -= OnHalted;
         Service.PluginInterface.UiBuilder.Draw -= Windows.Draw;
@@ -125,6 +131,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "resume":
                 Resume();
+                break;
+            case "probe":
+                Probe.Toggle();
                 break;
             case "test":
                 StartRun("Test run", DryRun.Build(Pacing, ActionLog));
@@ -166,11 +175,85 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
-    public bool StartDuplicateRestore(IReadOnlyList<RestoreCandidate> picks)
+    // ---------------------------------------------------------------- batches
+
+    // What the preview window shows, and starts, for taking duplicates out of the dresser.
+    public BatchPreview PreviewDuplicateRestore(IReadOnlyList<RestoreCandidate> picks) => new()
     {
-        var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog, FreeSlotReserve);
-        return StartRun("Duplicates out of dresser", batch.Build(picks));
+        Title = "duplicates out of the dresser",
+        Summary = $"{Moves(picks.Count)} from the Glamour Dresser to your inventory. Nothing is discarded.",
+        Rows = picks
+            .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.IsDyed ? "dyed copy" : p.Note, p.IsDyed))
+            .ToList(),
+        Check = () => CheckDuplicateRestore(picks.Count),
+        Start = () =>
+        {
+            var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog, FreeSlotReserve);
+            return StartRun("Duplicates out of dresser", batch.Build(picks));
+        },
+    };
+
+    private PreviewState CheckDuplicateRestore(int picked)
+    {
+        if (Halt.IsHalted) return new(Blocker: "Halted. Clear the halt with Resume first.");
+        if (Runner.Running) return new(Blocker: "Another run is active.");
+        if (!DresserActions.IsDresserOpen)
+            return new(Blocker: "Open the Glamour Dresser first. It must stay open during the batch.");
+
+        int free;
+        try
+        {
+            free = DresserActions.FreeInventorySlots();
+        }
+        catch (InvalidOperationException)
+        {
+            return new(Blocker: "The inventory is not loaded yet.");
+        }
+
+        var room = Math.Max(0, free - FreeSlotReserve);
+        var info = $"Free inventory slots: {free}. The batch keeps {FreeSlotReserve} free, so this run can move up to {room}.";
+        if (room == 0)
+            return new(info, Blocker: $"The inventory has {free} free slots, and the batch keeps {FreeSlotReserve} free.");
+        if (picked > room)
+            info += $" Only {room} of the {picked} items fit; the batch ends when {FreeSlotReserve} free slots are left.";
+        return new(info);
     }
+
+    // What the preview window shows, and starts, for storing carried items in the armoire.
+    public BatchPreview PreviewArmoireStore(IReadOnlyList<StoreCandidate> picks)
+    {
+        var withMateria = picks.Count(p => p.Item.MateriaCount > 0);
+        return new BatchPreview
+        {
+            Title = "bags to the armoire",
+            Summary = $"{Moves(picks.Count)} from your inventory and Armoury Chest into the armoire. " +
+                      "For each one the plugin reads the game's confirmation and presses Yes only when it names that item.",
+            Rows = picks
+                .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, !p.Item.IsSafe))
+                .ToList(),
+            Check = () => CheckArmoireStore(withMateria),
+            Start = () =>
+            {
+                var batch = new ArmoireStoreBatch(ArmoireActions, Pacing, ActionLog);
+                return StartRun("Bags to armoire", batch.Build(picks));
+            },
+        };
+    }
+
+    private PreviewState CheckArmoireStore(int withMateria)
+    {
+        var caution = withMateria == 0 ? null
+            : $"{withMateria} of these {(withMateria == 1 ? "has" : "have")} melded materia. " +
+              "The armoire removes it, and it cannot be recovered.";
+        if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
+        if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
+        if (!ArmoireActions.IsStoreWindowOpen)
+            return new(Caution: caution,
+                Blocker: "Open the armoire and choose \"Store an item.\" first. That window must stay open during the batch.");
+        return new(Caution: caution);
+    }
+
+    private static string Moves(int count) => count == 1 ? "1 item moves" : $"{count} items move";
 
     // Every halt lands here, the runner's own included, so each one is logged and said in
     // chat where it is seen even with the window shut.
@@ -208,6 +291,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         WatchForInterruptions();
         Runner.Tick();
+        Probe.Tick();
 
         if (!Service.ClientState.IsLoggedIn) return;
         Dresser.RefreshCacheIfLive();

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using ARealmReorganized.Automation.Batches;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -9,105 +8,100 @@ using Dalamud.Interface.Windowing;
 
 namespace ARealmReorganized.UI;
 
+public sealed record PreviewRow(string Name, string Note, bool Warn);
+
+// What may stand between the preview and Start, looked at afresh every frame since the
+// game can change under the window: a line of plain information, a caution that still
+// lets the batch start, and a blocker that does not.
+public sealed record PreviewState(string? Info = null, string? Caution = null, string? Blocker = null);
+
+// Everything the preview needs to describe one batch and to start it.
+public sealed class BatchPreview
+{
+    public required string Title { get; init; }
+    public required string Summary { get; init; }
+    public required IReadOnlyList<PreviewRow> Rows { get; init; }
+    public required Func<PreviewState> Check { get; init; }
+
+    // Starts the run; false when it could not start.
+    public required Func<bool> Start { get; init; }
+}
+
 // The one approval before a batch runs: the full list of moves, what could stop it, and
 // Start. Nothing is sent to the game until Start is pressed here.
 public sealed class BatchPreviewWindow : ThemedWindow
 {
-    private readonly Plugin plugin;
-    private IReadOnlyList<RestoreCandidate> picks = Array.Empty<RestoreCandidate>();
+    private const string WindowId = "###ARRPlusBatchPreview";
 
-    public BatchPreviewWindow(Plugin plugin)
-        : base("Batch preview: duplicates out of the dresser###ARRPlusBatchPreview", ImGuiWindowFlags.NoCollapse)
+    private BatchPreview? preview;
+
+    public BatchPreviewWindow() : base($"Batch preview{WindowId}", ImGuiWindowFlags.NoCollapse)
     {
-        this.plugin = plugin;
-        Size = new Vector2(480, 420);
+        Size = new Vector2(500, 440);
         SizeCondition = ImGuiCond.Appearing;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(400, 300),
+            MinimumSize = new Vector2(420, 300),
             MaximumSize = new Vector2(900, 1200),
         };
     }
 
-    public void Show(IReadOnlyList<RestoreCandidate> selected)
+    public void Show(BatchPreview batch)
     {
-        picks = selected;
+        preview = batch;
+        WindowName = $"Batch preview: {batch.Title}{WindowId}";
         IsOpen = true;
     }
 
     public override void Draw()
     {
-        var game = plugin.DresserActions;
-        var reserve = Plugin.FreeSlotReserve;
-        var dresserOpen = game.IsDresserOpen;
-        var free = FreeSlotsOrNull();
-        var room = free is { } f ? Math.Max(0, f - reserve) : 0;
+        if (preview is not { } batch) return;
+        var state = batch.Check();
 
-        ImGui.TextWrapped(
-            $"{picks.Count} {(picks.Count == 1 ? "item moves" : "items move")} from the Glamour Dresser to your inventory. " +
-            "Nothing is discarded.");
+        ImGui.TextWrapped(batch.Summary);
         ImGui.Spacing();
-
-        if (free is { } freeNow)
-            MainWindow.TextDisabledWrapped(
-                $"Free inventory slots: {freeNow}. The batch keeps {reserve} free, so this run can move up to {room}.");
-
-        string? blocker = null;
-        if (!dresserOpen) blocker = "Open the Glamour Dresser first. It must stay open during the batch.";
-        else if (free is null) blocker = "The inventory is not loaded yet.";
-        else if (room == 0) blocker = $"The inventory has {free} free slots, and the batch keeps {reserve} free.";
-        else if (plugin.Halt.IsHalted) blocker = "Halted. Clear the halt with Resume first.";
-        else if (plugin.Runner.Running) blocker = "Another run is active.";
-
-        if (blocker != null)
-        {
-            using (ImRaii.TextWrapPos(0f)) ImGui.TextColored(Theme.Warning, blocker);
-        }
-        else if (picks.Count > room)
-        {
-            using (ImRaii.TextWrapPos(0f))
-                ImGui.TextColored(Theme.Warning,
-                    $"Only {room} of the {picks.Count} items fit. The batch ends when {reserve} free slots are left.");
-        }
+        if (state.Info != null) MainWindow.TextDisabledWrapped(state.Info);
+        if (state.Caution != null) Colored(Theme.Danger, state.Caution);
+        if (state.Blocker != null) Colored(Theme.Warning, state.Blocker);
         ImGui.Spacing();
 
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
         using (var list = ImRaii.Child("##previewList", new Vector2(0, -footerHeight), true))
         {
-            if (list) DrawList();
+            if (list) DrawRows(batch.Rows);
         }
 
-        using (ImRaii.Disabled(blocker != null || picks.Count == 0))
+        var buttonSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
+        using (ImRaii.Disabled(state.Blocker != null || batch.Rows.Count == 0))
         {
-            if (Theme.PrimaryButton("Start", new Vector2(120 * ImGuiHelpers.GlobalScale, 0)))
-            {
-                if (plugin.StartDuplicateRestore(picks)) IsOpen = false;
-            }
+            if (Theme.PrimaryButton("Start", buttonSize) && batch.Start()) IsOpen = false;
         }
         ImGui.SameLine();
-        if (ImGui.Button("Cancel", new Vector2(120 * ImGuiHelpers.GlobalScale, 0))) IsOpen = false;
+        if (ImGui.Button("Cancel", buttonSize)) IsOpen = false;
     }
 
-    private void DrawList()
+    private static void DrawRows(IReadOnlyList<PreviewRow> rows)
     {
-        foreach (var pick in picks)
+        foreach (var row in rows)
         {
-            ImGui.TextUnformatted(plugin.MainWindow.ResolveItemName(pick.ItemId));
+            ImGui.TextUnformatted(row.Name);
+            if (row.Note.Length == 0) continue;
             ImGui.SameLine();
-            if (pick.IsDyed)
+            if (row.Warn)
             {
-                using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning)) ImGui.TextUnformatted("dyed copy");
+                using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
+                using (ImRaii.TextWrapPos(0f))
+                    ImGui.TextUnformatted(row.Note);
             }
             else
             {
-                MainWindow.TextDisabledWrapped(pick.Note);
+                MainWindow.TextDisabledWrapped(row.Note);
             }
         }
     }
 
-    private int? FreeSlotsOrNull()
+    private static void Colored(Vector4 color, string text)
     {
-        try { return plugin.DresserActions.FreeInventorySlots(); }
-        catch (InvalidOperationException) { return null; }
+        using (ImRaii.TextWrapPos(0f)) ImGui.TextColored(color, text);
     }
 }
