@@ -38,6 +38,8 @@ public class RestoreRoomTests
         }
 
         public string ItemName(uint itemId) => $"Item {itemId}";
+        public string OtherCopies(uint itemId, ushort dresserSlot) => OtherCopiesText;
+        public string OtherCopiesText = "";
     }
 
     private static (Game Game, ActionLog Log, HaltSwitch Halt) Run(Game game, params (uint ItemId, ushort Slot)[] picks)

@@ -102,6 +102,8 @@ public class DresserRestoreBatchHandoverTests
             return true;
         }
         public string ItemName(uint itemId) => $"Item {itemId}";
+        public string OtherCopies(uint itemId, ushort dresserSlot) => OtherCopiesText;
+        public string OtherCopiesText = "";
     }
 
     // The armoire stage is built from this list, so it must hold what really left the
@@ -120,7 +122,7 @@ public class DresserRestoreBatchHandoverTests
 
         var halt = new HaltSwitch();
         var time = TimeSpan.Zero;
-        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog());
+        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog(), maxAttempts: 1);
         var runner = new TaskRunner(halt);
         runner.Start(batch.Build(picks));
         for (var frame = 0; frame < 200 && runner.Running; frame++)
@@ -145,7 +147,7 @@ public class DresserRestoreBatchHandoverTests
 
         var halt = new HaltSwitch();
         var time = TimeSpan.Zero;
-        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog());
+        var batch = new DresserRestoreBatch(game, new ActionPacer(halt, () => 1000, () => time), new ActionLog(), maxAttempts: 1);
         var runner = new TaskRunner(halt);
         runner.Start(batch.Build(picks));
         runner.Tick();

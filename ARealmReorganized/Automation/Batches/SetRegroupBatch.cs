@@ -36,11 +36,14 @@ public interface ISetActions : IDresserActions
 // is watched until it shows the outfit holding them. Each piece that goes in costs one
 // glamour prism. If the game refuses the outfit after pieces were taken out, the run
 // halts and says so: those pieces are in the bags, not lost.
-public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionLog log)
+//
+// As in the plain dresser batch, a piece the game will not take out is asked for a few
+// times before it is left loose: the game refuses and then accepts the same slot.
+public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionLog log, int maxAttempts = 5)
 {
     public const string Action = "Outfit";
 
-    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromSeconds(10);
 
     private int outfits;
@@ -143,9 +146,15 @@ public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionL
 
         // Where this item already sits, so the copy that arrives can be told apart.
         pieceState.Before = game.SlotsHolding(piece.ItemId).ToHashSet();
+        pieceState.Attempts++;
         if (!game.Restore(piece.DresserSlot))
         {
-            log.Record(Action, "Left out", "The game refused to take it out. It stays loose in the dresser.", name);
+            if (pieceState.Attempts < maxAttempts) return StepResult.Wait;
+
+            log.Record(Action, "Left out",
+                $"The game refused {pieceState.Attempts} times to take it out, and does not say why. It stays loose in the dresser. " +
+                game.OtherCopies(piece.ItemId, piece.DresserSlot),
+                name);
             pieceState.Skip = true;
             return StepResult.Done;
         }
@@ -259,5 +268,6 @@ public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionL
     {
         public HashSet<(int Container, int Slot)> Before = [];
         public bool Skip;
+        public int Attempts;
     }
 }

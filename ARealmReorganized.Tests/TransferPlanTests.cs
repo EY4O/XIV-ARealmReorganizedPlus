@@ -138,5 +138,7 @@ public class TransferPlanTests
             return true;
         }
         public string ItemName(uint itemId) => $"Item {itemId}";
+        public string OtherCopies(uint itemId, ushort dresserSlot) => OtherCopiesText;
+        public string OtherCopiesText = "";
     }
 }

@@ -116,6 +116,9 @@ public class DresserRestoreBatchTests
         public readonly HashSet<uint> CarriedUniques = [];
         public readonly HashSet<uint> Uniques = [];
         public readonly HashSet<ushort> RefusedSlots = [];
+
+        // Slots the game says no to this many times before it says yes.
+        public readonly Dictionary<ushort, int> RefusalsLeft = new();
         public int FreeSlots = 20;
         public bool AnswerAtOnce = true;
 
@@ -134,6 +137,11 @@ public class DresserRestoreBatchTests
         {
             RestoreCalls.Add(slot);
             if (FreeSlots == 0 || RefusedSlots.Contains(slot)) return false;
+            if (RefusalsLeft.GetValueOrDefault(slot) > 0)
+            {
+                RefusalsLeft[slot]--;
+                return false;
+            }
             Pending.Add(slot);
             if (AnswerAtOnce) Answer();
             return true;
@@ -150,6 +158,8 @@ public class DresserRestoreBatchTests
         }
 
         public string ItemName(uint itemId) => $"Item {itemId}";
+        public string OtherCopies(uint itemId, ushort dresserSlot) => OtherCopiesText;
+        public string OtherCopiesText = "";
     }
 
     private sealed class Rig
@@ -160,6 +170,9 @@ public class DresserRestoreBatchTests
         public readonly TaskRunner Runner;
         public TimeSpan Time = TimeSpan.Zero;
         public DateTimeOffset Wall = DateTimeOffset.UnixEpoch;
+
+        // One attempt per copy unless a test is about asking again.
+        public int MaxAttempts = 1;
         private readonly ActionPacer pacer;
 
         public Rig()
@@ -181,7 +194,7 @@ public class DresserRestoreBatchTests
         }
 
         public void Start(IReadOnlyList<RestoreCandidate> picks) =>
-            Runner.Start(new DresserRestoreBatch(Game, pacer, Log).Build(picks));
+            Runner.Start(new DresserRestoreBatch(Game, pacer, Log, MaxAttempts).Build(picks));
 
         // Runs frames, one second of game time apiece, until the run ends.
         public void RunToEnd(int maxFrames = 500)
@@ -376,9 +389,116 @@ public class DresserRestoreBatchTests
 
         var refusal = rig.Log.Snapshot().Single(e => e.Outcome == "Refused");
         Assert.Equal("Item 1002", refusal.Item);
-        Assert.Contains("unique", refusal.Detail);
+        Assert.Contains("does not say why", refusal.Detail);
+        Assert.Contains("It stays in the dresser.", refusal.Detail);
         Assert.StartsWith(
             "2 moved to the inventory, 1 skipped (1 refused by the game), 0 not started.", rig.Log.Snapshot()[^1].Detail);
+    }
+
+    // What the saved logs showed: the same slot refused, then taken a moment later.
+    [Fact]
+    public void ACopyTheGameRefusesAtFirstIsAskedForAgainAndTaken()
+    {
+        var rig = new Rig { MaxAttempts = 5 };
+        var picks = rig.Stock(1, 2);
+        rig.Game.RefusalsLeft[1] = 3;
+        rig.Start(picks);
+
+        rig.RunToEnd();
+
+        Assert.Equal([1, 1, 1, 1, 2], rig.Game.RestoreCalls.Select(s => (int)s));
+        Assert.Empty(rig.Game.Dresser);
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(["Sent", "Done", "Sent", "Done", "Batch done"], rig.Outcomes);
+
+        var sent = rig.Log.Snapshot().First(e => e.Outcome == "Sent");
+        Assert.EndsWith("on attempt 4.", sent.Detail);
+        Assert.StartsWith("2 moved to the inventory, 0 skipped, 0 not started.", rig.Log.Snapshot()[^1].Detail);
+    }
+
+    [Fact]
+    public void ACopyRefusedOnEveryAttemptIsLeftInTheDresserAndTheBatchCarriesOn()
+    {
+        var rig = new Rig { MaxAttempts = 5 };
+        var picks = rig.Stock(1, 2);
+        rig.Game.Uniques.Add(1001);
+        rig.Game.RefusedSlots.Add(1);
+        rig.Start(picks);
+
+        rig.RunToEnd();
+
+        Assert.Equal([1, 1, 1, 1, 1, 2], rig.Game.RestoreCalls.Select(s => (int)s));
+        Assert.Equal([1], rig.Game.Dresser.Keys.Select(s => (int)s));
+        Assert.False(rig.Halt.IsHalted);
+
+        var refusal = rig.Log.Snapshot().Single(e => e.Outcome == "Refused");
+        Assert.StartsWith("The game refused 5 times to take it out", refusal.Detail);
+        Assert.Contains("1 moved to the inventory, 1 skipped (1 refused by the game), 0 not started.", rig.Log.Snapshot()[^1].Detail);
+    }
+
+    [Fact]
+    public void EveryAttemptWaitsForThePacer()
+    {
+        var rig = new Rig { MaxAttempts = 5 };
+        rig.Game.RefusalsLeft[1] = 2;
+        rig.Start(rig.Stock(1));
+
+        // Sixty frames inside one second: one attempt, not a burst of them.
+        for (var frame = 0; frame < 60; frame++) rig.Runner.Tick();
+        Assert.Single(rig.Game.RestoreCalls);
+
+        rig.Time += TimeSpan.FromSeconds(1);
+        for (var frame = 0; frame < 60; frame++) rig.Runner.Tick();
+        Assert.Equal(2, rig.Game.RestoreCalls.Count);
+    }
+
+    [Fact]
+    public void AStopBetweenAttemptsAsksForNothingMore()
+    {
+        var rig = new Rig { MaxAttempts = 5 };
+        rig.Game.RefusedSlots.Add(1);
+        rig.Start(rig.Stock(1, 2));
+
+        rig.Runner.Tick();
+        rig.Halt.Halt("STOP button");
+        rig.Time += TimeSpan.FromMinutes(1);
+        rig.RunToEnd();
+
+        Assert.Single(rig.Game.RestoreCalls);
+        Assert.Equal("Stopped", rig.Runner.Status);
+    }
+
+    // A refusal is only useful to the player if it says where the copy in the way is.
+    [Fact]
+    public void ARefusedUniqueItemSaysWhereItsOtherCopiesAre()
+    {
+        var rig = new Rig();
+        var picks = rig.Stock(1);
+        rig.Game.Uniques.Add(1001);
+        rig.Game.RefusedSlots.Add(1);
+        rig.Game.OtherCopiesText = "Other copies the plugin knows of: the armoire.";
+        rig.Start(picks);
+
+        rig.RunToEnd();
+
+        var refusal = rig.Log.Snapshot().Single(e => e.Outcome == "Refused");
+        Assert.Contains("It stays in the dresser.", refusal.Detail);
+        Assert.EndsWith("Other copies the plugin knows of: the armoire.", refusal.Detail);
+    }
+
+    [Fact]
+    public void ACarriedUniqueItemSaysWhereItsOtherCopiesAreToo()
+    {
+        var rig = new Rig();
+        var picks = rig.Stock(1);
+        rig.Game.CarriedUniques.Add(1001);
+        rig.Game.OtherCopiesText = "Other copies the plugin knows of: your bags.";
+        rig.Start(picks);
+
+        rig.RunToEnd();
+
+        var skipped = rig.Log.Snapshot().Single(e => e.Outcome == "Skipped");
+        Assert.EndsWith("Other copies the plugin knows of: your bags.", skipped.Detail);
     }
 
     [Fact]

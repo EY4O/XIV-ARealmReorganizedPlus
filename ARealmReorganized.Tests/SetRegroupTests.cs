@@ -143,6 +143,7 @@ public class SetRegroupBatchTests
         public readonly List<(uint SetItemId, ushort? OutfitSlot, List<(int Container, int Slot)> Pieces)> StoreCalls = [];
         public readonly HashSet<uint> CarriedUniques = [];
         public readonly HashSet<ushort> RefusedRestores = [];
+        public readonly Dictionary<ushort, int> RefusalsLeft = new();
         private readonly List<ushort> pending = [];
         public int Prisms = 100;
         public bool AnswerAtOnce = true;
@@ -162,6 +163,11 @@ public class SetRegroupBatchTests
         {
             RestoreCalls.Add(slot);
             if (RefusedRestores.Contains(slot)) return false;
+            if (RefusalsLeft.GetValueOrDefault(slot) > 0)
+            {
+                RefusalsLeft[slot]--;
+                return false;
+            }
             pending.Add(slot);
             if (AnswerAtOnce) Answer();
             return true;
@@ -180,6 +186,8 @@ public class SetRegroupBatchTests
         }
 
         public string ItemName(uint itemId) => $"Item {itemId}";
+        public string OtherCopies(uint itemId, ushort dresserSlot) => OtherCopiesText;
+        public string OtherCopiesText = "";
 
         public uint DresserItemAt(ushort slot)
         {
@@ -226,6 +234,9 @@ public class SetRegroupBatchTests
         public readonly TaskRunner Runner;
         public TimeSpan Time = TimeSpan.Zero;
         public DateTimeOffset Wall = DateTimeOffset.UnixEpoch;
+
+        // One attempt per piece unless a test is about asking again.
+        public int MaxAttempts = 1;
         private readonly ActionPacer pacer;
 
         public Rig()
@@ -244,7 +255,7 @@ public class SetRegroupBatchTests
         }
 
         public void Start(params SetCandidate[] picks) =>
-            Runner.Start(new SetRegroupBatch(Game, pacer, Log).Build(picks));
+            Runner.Start(new SetRegroupBatch(Game, pacer, Log, MaxAttempts).Build(picks));
 
         public void Frame()
         {
@@ -396,6 +407,21 @@ public class SetRegroupBatchTests
 
         Assert.Equal([102u, 103u], rig.Game.Outfits[9000].Pieces.Order());
         Assert.True(rig.Game.Dresser.ContainsKey(1));
+        Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void APieceTheGameRefusesAtFirstIsAskedForAgainAndGoesIntoTheOutfit()
+    {
+        var rig = new Rig { MaxAttempts = 5 };
+        var set = rig.LooseSet(9000, (101, 1), (102, 2));
+        rig.Game.RefusalsLeft[1] = 2;
+
+        rig.Start(set);
+        rig.RunToEnd();
+
+        Assert.Equal([1, 1, 1, 2], rig.Game.RestoreCalls.Select(s => (int)s));
+        Assert.Equal([101u, 102u], rig.Game.Outfits[9000].Pieces.Order());
         Assert.False(rig.Halt.IsHalted);
     }
 

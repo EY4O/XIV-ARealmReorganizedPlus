@@ -1,14 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using ARealmReorganized.Automation;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Automation.Engine;
 using ARealmReorganized.Automation.Game;
 using ARealmReorganized.Logic;
+using ARealmReorganized.Models;
 using ARealmReorganized.Services;
 using ARealmReorganized.UI;
+using Dalamud.Game.Chat;
 using Dalamud.Game.Command;
+using Dalamud.Game.Text;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -74,6 +79,7 @@ public sealed class Plugin : IDalamudPlugin
         Dresser = new GlamourDresserService(this);
         Retainers = new RetainerCacheService(this);
         Highlighter = new InventoryHighlighter(pi);
+        DresserActions.CopyReport = DescribeOtherCopies;
 
         Pacing = new ActionPacer(Halt, ActionPacer.HumanSpeed());
         Runner = new TaskRunner(Halt);
@@ -101,11 +107,13 @@ public sealed class Plugin : IDalamudPlugin
         Service.PluginInterface.UiBuilder.OpenMainUi += OpenMain;
         Service.PluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
         Service.Framework.Update += OnFrameworkUpdate;
+        Service.ChatGui.ChatMessage += OnChatMessage;
     }
 
     public void Dispose()
     {
         Service.Framework.Update -= OnFrameworkUpdate;
+        Service.ChatGui.ChatMessage -= OnChatMessage;
         Runner.Stop("Plugin unloaded");
         Probe.Dispose();
         Runner.Changed -= OnRunChanged;
@@ -158,6 +166,98 @@ public sealed class Plugin : IDalamudPlugin
                 MainWindow.Toggle();
                 break;
         }
+    }
+
+    // Every other place the plugin knows a copy of this item to be, in words. It reads
+    // what a scan reads, plus the gear being worn, so it is as fresh as those are: the
+    // armoire and the retainers only as last seen.
+    internal string DescribeOtherCopies(uint itemId, ushort exceptDresserSlot)
+    {
+        var places = new List<string>();
+
+        var dresser = Dresser.Snapshot();
+        var facts = DescribeDresserCopy(itemId, exceptDresserSlot, dresser);
+        var loose = dresser.Count(i => i.ItemId == itemId && !i.IsInOutfit && i.SlotIndex != exceptDresserSlot);
+        if (loose > 0) places.Add($"{loose} more loose in the dresser");
+        foreach (var outfitId in dresser.Where(i => i.ItemId == itemId && i.IsInOutfit).Select(i => i.OutfitItemId).Distinct())
+            places.Add($"the outfit {MainWindow.ResolveItemName(outfitId)} in the dresser");
+
+        if (Eligibility.IsEligible(itemId) && Cabinet.IsAlreadyStored(itemId))
+            places.Add(Cabinet.IsFresh ? "the armoire" : "the armoire (as last seen)");
+
+        foreach (var group in InventoryReader.ReadAll().Entries.Where(e => e.ItemId == itemId).GroupBy(e => e.Source))
+        {
+            var place = group.Key switch
+            {
+                InventorySource.Inventory => "your bags",
+                InventorySource.Armoury => "the Armoury Chest",
+                InventorySource.Saddlebag => "the saddlebag",
+                _ => "a retainer",
+            };
+            places.Add(group.Count() == 1 ? place : $"{place} x{group.Count()}");
+        }
+
+        if (DresserActions.IsEquipped(itemId)) places.Add("your equipped gear");
+
+        foreach (var retainer in Config.CachedRetainers.Values.Where(r => r.Entries.Any(e => e.ItemId == itemId)))
+            places.Add(string.IsNullOrEmpty(retainer.Name) ? "a retainer (as last seen)" : $"retainer {retainer.Name} (as last seen)");
+
+        return facts + (places.Count == 0
+            ? " No other copy is known: not in the dresser, the armoire, your bags, Armoury Chest, saddlebag, " +
+              "equipped gear, or on the retainers the plugin has seen."
+            : $" Other copies known: {string.Join("; ", places)}.");
+    }
+
+    // What could matter about the copy itself: whether the item is unique, whether this
+    // copy is dyed, and whether a glamour plate uses the item.
+    private string DescribeDresserCopy(uint itemId, ushort dresserSlot, IReadOnlyList<DresserItem> dresser)
+    {
+        var unique = DresserActions.IsUnique(itemId) ? "yes" : "no";
+
+        var copy = dresser.FirstOrDefault(i => i.SlotIndex == dresserSlot && i.ItemId == itemId && !i.IsInOutfit);
+        var dyed = copy.ItemId == 0 ? "not known" : copy.Stain0 != 0 || copy.Stain1 != 0 ? "yes" : "no";
+
+        var plates = DresserActions.PlateItemIds();
+        var inPlate = plates.Count == 0 ? "not known (plates not loaded)" : plates.Contains(itemId) ? "yes" : "no";
+
+        return $"Facts: dresser slot {dresserSlot}; unique item {unique}; this copy dyed {dyed}; " +
+               $"used in a glamour plate {inPlate}.";
+    }
+
+    // Writes the log to a text file next to the plugin, oldest line first, and says where.
+    public void SaveLog()
+    {
+        try
+        {
+            var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "logs");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, $"arr-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            var lines = ActionLog.Snapshot()
+                .Select(e => $"{e.Time.ToLocalTime():HH:mm:ss}\t{e.Action}\t{e.Outcome}\t{e.Item}\t{e.Detail}");
+            File.WriteAllLines(path, lines, new UTF8Encoding(false));
+            Service.ChatGui.Print($"Log saved ({ActionLog.Count} lines): {path}", Name, null);
+        }
+        catch (Exception ex)
+        {
+            Service.ChatGui.PrintError($"The log could not be saved: {ex.Message}", Name, null);
+            Service.Log.Error(ex, "Log save failed.");
+        }
+    }
+
+    // When the game stops a move it may say why in the chat, as one of its own error
+    // lines. Those are copied into the log while a run is going, and for a moment after,
+    // so a saved log carries the game's word for it.
+    private DateTime lastRunActivity = DateTime.MinValue;
+
+    private void OnChatMessage(IChatMessage message)
+    {
+        if (Runner.Running) lastRunActivity = DateTime.UtcNow;
+        else if (DateTime.UtcNow - lastRunActivity > TimeSpan.FromSeconds(3)) return;
+
+        if (message.LogKind is not (XivChatType.ErrorMessage or XivChatType.SystemError)) return;
+        var text = message.Message.TextValue;
+        if (string.IsNullOrWhiteSpace(text) || text.Contains(Name, StringComparison.Ordinal)) return;
+        ActionLog.Record("Game", message.LogKind.ToString(), text);
     }
 
     // Halts at once, whether or not anything is running, and stays halted until Resume.

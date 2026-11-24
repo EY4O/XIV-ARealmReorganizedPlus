@@ -246,6 +246,25 @@ internal sealed unsafe class DresserActions : IDresserActions
 
     public string ItemName(uint itemId) => ItemNames.Resolve(itemId);
 
+    // Set by the plugin once its scan services exist; they know where copies are.
+    public Func<uint, ushort, string> CopyReport { get; set; } = (_, _) => "";
+
+    public string OtherCopies(uint itemId, ushort dresserSlot) => CopyReport(itemId, dresserSlot);
+
+    public bool IsEquipped(uint itemId)
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null) return false;
+        var container = manager->GetInventoryContainer(InventoryType.EquippedItems);
+        if (container == null || !container->IsLoaded) return false;
+        for (var i = 0; i < container->Size; i++)
+        {
+            var slot = container->GetInventorySlot(i);
+            if (slot != null && slot->ItemId == itemId) return true;
+        }
+        return false;
+    }
+
     private static HashSet<(InventoryType, int)> SlotsHolding(uint itemId)
     {
         var result = new HashSet<(InventoryType, int)>();

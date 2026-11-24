@@ -62,6 +62,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 - The plugin has no function that discards, sells or desynthesizes an item. Every batch only moves items between the dresser, the armoire and your bags.
 - Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there.
 - Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
+- The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file.
 - A run halts when something is not as expected: the game window was closed, an item is no longer where the scan saw it, the game gave no answer in time, you changed zone or logged out. A halt stays until you click **Resume**.
 - Moves are spaced by a random one to two seconds, and only one batch runs at a time.
 - Batches that fill your inventory keep 5 slots free and end cleanly when they reach that limit.

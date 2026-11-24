@@ -51,6 +51,7 @@ internal sealed unsafe class SetActions : ISetActions
     public bool AlreadyCarriesUnique(uint itemId) => dresser.AlreadyCarriesUnique(itemId);
     public bool Restore(ushort slot) => dresser.Restore(slot);
     public string ItemName(uint itemId) => dresser.ItemName(itemId);
+    public string OtherCopies(uint itemId, ushort dresserSlot) => dresser.OtherCopies(itemId, dresserSlot);
 
     // Every set the game defines, read once.
     public IReadOnlyList<SetDefinition> Sets

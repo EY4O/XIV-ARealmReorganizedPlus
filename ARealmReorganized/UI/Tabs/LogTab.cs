@@ -26,6 +26,9 @@ internal sealed class LogTab
         ImGui.SetNextItemWidth(260 * scale);
         ImGui.InputTextWithHint("##logFilter", "Filter (action, item, result, detail)", ref filter, 128);
         ImGui.SameLine();
+        if (ImGui.Button("Save log")) plugin.SaveLog();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Write the whole log to a text file next to the plugin.");
+        ImGui.SameLine();
         if (ImGui.Button("Clear log")) plugin.ActionLog.Clear();
         ImGui.SameLine();
         ImGui.TextDisabled($"{plugin.ActionLog.Count} entries (newest first, in memory only)");

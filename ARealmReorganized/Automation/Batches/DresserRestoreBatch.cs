@@ -31,17 +31,30 @@ public interface IDresserActions
     bool Restore(ushort slot);
 
     string ItemName(uint itemId);
+
+    // In words, what is known about the copy in this dresser slot and about other copies
+    // of the item. For the log, when the game will not give a copy up: the game does not
+    // say why, so the line has to carry whatever could explain it.
+    string OtherCopies(uint itemId, ushort dresserSlot);
 }
 
 // Takes the picked copies out of the Glamour Dresser, one at a time. Each copy is checked
 // to still be where the scan saw it, sent once at the pacer's rhythm, and then waited on
 // until the game shows the slot has changed. Nothing here can destroy an item: the only
 // move is dresser to inventory.
-public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer, ActionLog log)
+//
+// The game says no to roughly every third request, with no message, and then yes to the
+// same request a moment later. Saved logs showed it: asked once per copy, most copies of
+// a stubborn list were refused run after run; asked again, all thirty of thirty came out,
+// none needing more than a second attempt. Why the game does this is not known. A refusal
+// sends nothing, so asking again is safe, and each copy is asked for a few times, at the
+// pacer's rhythm, before it is left where it is.
+public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer, ActionLog log, int maxAttempts = 5)
 {
     public const string Action = "Restore";
 
-    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
+    // Room for every attempt at the pacer's slowest.
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromSeconds(10);
 
     private const int MaxSpaceRefusalsInARow = 3;
@@ -103,7 +116,9 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
 
         if (game.AlreadyCarriesUnique(pick.ItemId))
         {
-            log.Record(Action, "Skipped", "Unique item, and you already carry one. It stays in the dresser.", name);
+            log.Record(Action, "Skipped",
+                $"Unique item, and you already carry one. It stays in the dresser. {game.OtherCopies(pick.ItemId, pick.SlotIndex)}",
+                name);
             state.Skip = true;
             skipped++;
             leftOutPicks.Add(pick);
@@ -112,22 +127,31 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
 
         if (!pacer.TryAcquire(Action)) return StepResult.Wait;
 
+        state.Attempts++;
         if (!game.Restore(pick.SlotIndex))
         {
+            // Nothing was sent, so the same copy can be asked for again on a later frame.
+            if (state.Attempts < maxAttempts) return StepResult.Wait;
+
             Refused(pick, name, state, room);
             return StepResult.Done;
         }
 
         refusedForSpaceInARow = 0;
-        log.Record(Action, "Sent", $"Dresser slot {pick.SlotIndex} to the inventory.", name);
+        log.Record(Action, "Sent",
+            state.Attempts == 1
+                ? $"Dresser slot {pick.SlotIndex} to the inventory."
+                : $"Dresser slot {pick.SlotIndex} to the inventory, on attempt {state.Attempts}.",
+            name);
         return StepResult.Done;
     }
 
     // A refusal means the game sent nothing, so the copy is still in the dresser and it is
-    // safe to leave it there and carry on. The game does not say why it refused: for a
-    // unique item it found another copy on the character, which is about that item alone;
-    // for anything else it found no room, and a few of those in a row end the batch
-    // rather than asking again for every copy that is left.
+    // safe to leave it there and carry on. The game does not say why it refused, and a
+    // saved log showed that "unique, and another copy is held" does not explain it: unique
+    // items with no other copy anywhere were refused, others went through. So the line
+    // only reports the facts. A few refusals in a row of items that are not unique still
+    // end the batch, since those are the ones a lack of room would cause.
     private void Refused(RestoreCandidate pick, string name, PickState state, RestoreRoom room)
     {
         state.Skip = true;
@@ -138,13 +162,16 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         if (game.IsUnique(pick.ItemId))
         {
             log.Record(Action, "Refused",
-                "The game refused: this item is unique, and the game finds a copy that you already hold. It stays in the dresser.",
+                $"The game refused {state.Attempts} times to take it out, and does not say why. It stays in the dresser. " +
+                game.OtherCopies(pick.ItemId, pick.SlotIndex),
                 name);
             return;
         }
 
         log.Record(Action, "Refused",
-            $"The game refused with {room.Free} free slots in {room.Where}. It stays in the dresser.",
+            $"The game refused {state.Attempts} times with {room.Free} free slots in {room.Where}, and does not say why. " +
+            "It stays in the dresser. " +
+            game.OtherCopies(pick.ItemId, pick.SlotIndex),
             name);
         if (++refusedForSpaceInARow >= MaxSpaceRefusalsInARow)
             endedEarly = $"The game refused {MaxSpaceRefusalsInARow} moves in a row for lack of room.";
@@ -185,5 +212,6 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
     private sealed class PickState
     {
         public bool Skip;
+        public int Attempts;
     }
 }
