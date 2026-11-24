@@ -47,6 +47,11 @@ public sealed class Plugin : IDalamudPlugin
 
     private uint lastTerritory;
 
+    // The dresser-to-armoire move is two runs with a walk between them. While the first
+    // is going this holds it; once it ends, what it took out waits here for the second.
+    private DresserRestoreBatch? dresserStage;
+    private readonly HashSet<uint> pendingArmoire = new();
+
     public Plugin(IDalamudPluginInterface pi)
     {
         pi.Create<Service>();
@@ -219,6 +224,77 @@ public sealed class Plugin : IDalamudPlugin
         return new(info);
     }
 
+    // What the preview window shows, and starts, for the dresser half of the move to the
+    // armoire. The armoire half is started from the main window once the player is there.
+    public BatchPreview PreviewDresserToArmoire(IReadOnlyList<RestoreCandidate> picks) => new()
+    {
+        Title = "dresser to the armoire, stage 1 of 2",
+        Summary = $"{Moves(picks.Count)} from the Glamour Dresser to your inventory. " +
+                  "Then you open the armoire, and the plugin stores them there. Nothing is discarded.",
+        Rows = picks
+            .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed))
+            .ToList(),
+        Check = () => CheckDuplicateRestore(picks.Count),
+        Start = () =>
+        {
+            var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog, FreeSlotReserve);
+            if (!StartRun("Dresser to armoire, stage 1", batch.Build(picks))) return false;
+            dresserStage = batch;
+            return true;
+        },
+    };
+
+    // How many items from the dresser stage are waiting in the bags for the armoire.
+    public int PendingArmoireCount => pendingArmoire.Count;
+
+    // Why the armoire stage cannot start right now, or null when it can.
+    public string? ArmoireStageBlocker =>
+        Halt.IsHalted ? "Halted. Clear the halt with Resume first."
+        : Runner.Running ? "A run is active."
+        : !ArmoireActions.IsStoreWindowOpen ? "Open the armoire and select \"Store an item.\" first."
+        : null;
+
+    public bool StartArmoireStage()
+    {
+        var picks = ArmoireStorePlan.Candidates(ArmoireActions.ReadCarried())
+            .Where(c => pendingArmoire.Contains(c.Item.ItemId))
+            .ToList();
+        if (picks.Count == 0)
+        {
+            pendingArmoire.Clear();
+            Service.ChatGui.PrintError("No item from the dresser stage is in your bags any more.", Name, null);
+            return false;
+        }
+
+        var batch = new ArmoireStoreBatch(ArmoireActions, Pacing, ActionLog);
+        return StartRun("Dresser to armoire, stage 2", batch.Build(picks));
+    }
+
+    // The items stay in the bags, and in the Inventory tab, for the player to deal with.
+    public void CancelArmoireStage()
+    {
+        if (pendingArmoire.Count == 0) return;
+        ActionLog.Record("Run", "Cancelled", $"Armoire stage cancelled; {pendingArmoire.Count} items stay in your bags.");
+        pendingArmoire.Clear();
+    }
+
+    // Called when any run ends. A dresser stage hands over what it took out, even when it
+    // was stopped part way: those items are in the bags all the same. After anything else,
+    // whatever is no longer in the bags waiting for the armoire is dropped from the list.
+    private void UpdatePendingArmoire()
+    {
+        if (dresserStage is { } stage)
+        {
+            dresserStage = null;
+            foreach (var moved in stage.Restored) pendingArmoire.Add(moved.ItemId);
+            return;
+        }
+
+        if (pendingArmoire.Count == 0) return;
+        var stillCarried = ArmoireActions.ReadCarried().Select(c => c.ItemId).ToHashSet();
+        pendingArmoire.IntersectWith(stillCarried);
+    }
+
     // What the preview window shows, and starts, for storing carried items in the armoire.
     public BatchPreview PreviewArmoireStore(IReadOnlyList<StoreCandidate> picks)
     {
@@ -269,6 +345,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (Runner.Running) return;
         ActionLog.Record("Run", "Ended", status);
+        UpdatePendingArmoire();
 
         // Whatever the run moved, the lists on screen were drawn before it.
         MainWindow.RequestScan();

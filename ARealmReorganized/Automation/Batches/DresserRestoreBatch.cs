@@ -41,11 +41,15 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
 
     private const int MaxSpaceRefusalsInARow = 3;
 
+    private readonly List<RestoreCandidate> restoredPicks = [];
     private int restored;
     private int skipped;
     private int refused;
     private int refusedForSpaceInARow;
     private string? endedEarly;
+
+    // The copies the game has shown to be out of the dresser, as the run goes.
+    public IReadOnlyList<RestoreCandidate> Restored => restoredPicks;
 
     public IReadOnlyList<RunStep> Build(IReadOnlyList<RestoreCandidate> picks)
     {
@@ -138,6 +142,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         if (game.SlotHolds(pick.SlotIndex, pick.ItemId, pick.Stain0, pick.Stain1)) return StepResult.Wait;
 
         restored++;
+        restoredPicks.Add(pick);
         log.Record(Action, "Done", $"Left dresser slot {pick.SlotIndex}.", name);
         return StepResult.Done;
     }

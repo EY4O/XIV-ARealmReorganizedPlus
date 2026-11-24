@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -38,6 +39,23 @@ internal sealed unsafe class DresserActions : IDresserActions
             var addon = Service.GameGui.GetAddonByName(DresserAddon, 1);
             return !addon.IsNull && addon.IsReady && addon.IsVisible;
         }
+    }
+
+    // Every item a glamour plate uses. Empty when the game has not loaded the plates,
+    // which looks the same as having none.
+    public HashSet<uint> PlateItemIds()
+    {
+        var ids = new HashSet<uint>();
+        var manager = MirageManager.Instance();
+        if (manager == null) return ids;
+        foreach (ref var plate in manager->GlamourPlates)
+        {
+            foreach (var itemId in plate.ItemIds)
+            {
+                if (itemId != 0) ids.Add(itemId);
+            }
+        }
+        return ids;
     }
 
     public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1)

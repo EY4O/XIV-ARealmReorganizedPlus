@@ -38,6 +38,7 @@ internal sealed class DuplicatesTab
             return;
         }
 
+        main.DrawRestorePickControls();
         using var list = ImRaii.Child("##dupelist", Vector2.Zero);
         if (list)
         {

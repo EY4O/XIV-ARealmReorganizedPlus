@@ -44,8 +44,13 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private IReadOnlyList<StoreCandidate> storeCandidates = Array.Empty<StoreCandidate>();
     private readonly HashSet<int> storePicks = new();
 
+    // The dresser copies offered for the move to the armoire, by item, and the ticked slots.
+    private IReadOnlyList<RestoreCandidate> transferCandidates = Array.Empty<RestoreCandidate>();
+    private readonly Dictionary<uint, RestoreCandidate> transferCandidateByItem = new();
+    private readonly HashSet<ushort> transferPicks = new();
+
     // Which batch the open tab offers, for the footer drawn after it.
-    private enum BatchKind { None, Duplicates, Store }
+    private enum BatchKind { None, Transfer, Duplicates, Store }
     private BatchKind openBatch;
     private bool rescanRequested;
 
@@ -94,6 +99,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         else restorePicks.Remove(slot);
     }
 
+    internal RestoreCandidate? TransferCandidateFor(uint itemId) => transferCandidateByItem.GetValueOrDefault(itemId);
+    internal bool IsTransferPicked(ushort slot) => transferPicks.Contains(slot);
+
+    internal void SetTransferPicked(ushort slot, bool picked)
+    {
+        if (picked) transferPicks.Add(slot);
+        else transferPicks.Remove(slot);
+    }
+
     internal IReadOnlyList<StoreCandidate> StoreCandidates => storeCandidates;
     internal bool IsStorePicked(int key) => storePicks.Contains(key);
 
@@ -101,6 +115,63 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     {
         if (picked) storePicks.Add(key);
         else storePicks.Remove(key);
+    }
+
+    // --- ticking a whole list at once (drawn by the tabs above their lists) ---
+
+    internal void DrawTransferPickControls() => DrawPickControls(
+        "transfer", transferPicks.Count, transferCandidates.Count,
+        all: () => Repick(transferPicks, transferCandidates, c => c.SlotIndex, _ => true),
+        none: transferPicks.Clear,
+        defaults: () => Repick(transferPicks, transferCandidates, c => c.SlotIndex, c => c.SelectedByDefault));
+
+    internal void DrawRestorePickControls() => DrawPickControls(
+        "restore", restorePicks.Count, restoreCandidates.Count,
+        all: () => Repick(restorePicks, restoreCandidates, c => c.SlotIndex, _ => true),
+        none: restorePicks.Clear,
+        defaults: () => Repick(restorePicks, restoreCandidates, c => c.SlotIndex, c => c.SelectedByDefault));
+
+    internal void DrawStorePickControls() => DrawPickControls(
+        "store", storePicks.Count, storeCandidates.Count,
+        all: () => Repick(storePicks, storeCandidates, c => c.Item.Key, _ => true),
+        none: storePicks.Clear,
+        defaults: () => Repick(storePicks, storeCandidates, c => c.Item.Key, c => c.SelectedByDefault));
+
+    private static void Repick<TCandidate, TKey>(
+        HashSet<TKey> picks, IReadOnlyList<TCandidate> candidates, Func<TCandidate, TKey> key, Func<TCandidate, bool> wanted)
+    {
+        picks.Clear();
+        foreach (var candidate in candidates)
+        {
+            if (wanted(candidate)) picks.Add(key(candidate));
+        }
+    }
+
+    // Check all takes everything, notes or not; Defaults goes back to what the scan
+    // ticked, which is only what is safe to move. The count on the right is what the
+    // batch would take as things stand.
+    private void DrawPickControls(string id, int picked, int total, Action all, Action none, Action defaults)
+    {
+        if (total == 0) return;
+
+        using (ImRaii.Disabled(BatchLocked))
+        {
+            if (ImGui.Button($"Check all##{id}")) all();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Tick every item in this tab, also the ones with a note. Read the notes before you start.");
+            ImGui.SameLine();
+            if (ImGui.Button($"Uncheck all##{id}")) none();
+            ImGui.SameLine();
+            if (ImGui.Button($"Defaults##{id}")) defaults();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Go back to the selection the scan made: only the items that are safe to move.");
+        }
+
+        var count = $"{picked} of {total} selected";
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(count).X));
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(count);
     }
 
     // Asks for a fresh scan the next time the window draws with no run active. Only
@@ -120,6 +191,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         DrawStatusBar();
         ImGui.Separator();
+        DrawArmoireStagePrompt();
 
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
         using (var body = ImRaii.Child("##body", new Vector2(0, -footerHeight)))
@@ -137,7 +209,11 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         using var tabs = ImRaii.TabBar("##arrtabs");
         if (!tabs) return;
 
-        DrawResultTab(armoireTab.TabLabel, armoireTab.Draw);
+        DrawResultTab(armoireTab.TabLabel, () =>
+        {
+            openBatch = BatchKind.Transfer;
+            armoireTab.Draw();
+        });
         DrawResultTab(compressTab.TabLabel, compressTab.Draw);
         DrawResultTab(duplicatesTab.TabLabel, () =>
         {
@@ -179,6 +255,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var running = plugin.Runner.Running;
         var picks = openBatch switch
         {
+            BatchKind.Transfer => transferPicks.Count,
             BatchKind.Duplicates => restorePicks.Count,
             BatchKind.Store => storePicks.Count,
             _ => 0,
@@ -213,13 +290,55 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(running ? "A run is active."
                 : picks > 0 ? "Show the list of moves. Nothing moves until you press Start there."
-                : openBatch == BatchKind.Duplicates ? "Tick the dresser copies to take out first."
-                : "Tick the items to store first.");
+                : openBatch == BatchKind.Store ? "Tick the items to store first."
+                : "Tick the dresser copies to take out first.");
     }
 
-    private BatchPreview BuildPreview() => openBatch == BatchKind.Duplicates
-        ? plugin.PreviewDuplicateRestore(restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList())
-        : plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList());
+    private BatchPreview BuildPreview() => openBatch switch
+    {
+        BatchKind.Transfer => plugin.PreviewDresserToArmoire(
+            transferCandidates.Where(c => transferPicks.Contains(c.SlotIndex)).ToList()),
+        BatchKind.Duplicates => plugin.PreviewDuplicateRestore(
+            restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList()),
+        _ => plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList()),
+    };
+
+    // Between the two halves of a dresser-to-armoire move: what is waiting in the bags,
+    // where to go, and the one button that starts the armoire half. It stays up until
+    // everything waiting has been stored or the player cancels.
+    private void DrawArmoireStagePrompt()
+    {
+        var waiting = plugin.PendingArmoireCount;
+        if (waiting == 0 || plugin.Runner.Running) return;
+
+        Theme.Section("Stage 2 of 2");
+        ImGui.TextWrapped(
+            $"{waiting} {(waiting == 1 ? "item is" : "items are")} in your bags, ready for the armoire. " +
+            "Close the Glamour Dresser, open the armoire and select \"Store an item.\"");
+        ImGui.Spacing();
+
+        var style = ImGui.GetStyle();
+        var storeLabel = $"Store {waiting} {(waiting == 1 ? "item" : "items")}";
+        var storeSize = new Vector2(
+            Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(storeLabel).X + style.FramePadding.X * 2), 0);
+        var cancelSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
+        var width = storeSize.X + style.ItemSpacing.X + cancelSize.X;
+        ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2) + ImGui.GetCursorPosX());
+
+        var blocker = plugin.ArmoireStageBlocker;
+        using (ImRaii.Disabled(blocker != null))
+        {
+            if (Theme.PrimaryButton($"{storeLabel}###armoireStage", storeSize)) plugin.StartArmoireStage();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(blocker ?? "Store these items in the armoire now. For each one the plugin reads the game's " +
+                "confirmation and presses Yes only when it names that item.");
+
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel###armoireStageCancel", cancelSize)) plugin.CancelArmoireStage();
+        Tip("Forget this stage. The items stay in your bags, and in the Inventory tab.");
+        ImGui.Separator();
+    }
 
     private void DrawStatusBar()
     {
@@ -399,6 +518,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             if (piece.IsInOutfit) outfitByPiece.TryAdd(piece.ItemId, piece.OutfitItemId);
         }
         storableCandidates = plugin.Cabinet.ListStorable(snapshot);
+        transferCandidates = DresserToArmoirePlan.Candidates(
+            snapshot, plugin.Cabinet.IsStorable, plugin.DresserActions.PlateItemIds());
+        transferCandidateByItem.Clear();
+        transferPicks.Clear();
+        foreach (var candidate in transferCandidates)
+        {
+            transferCandidateByItem[candidate.ItemId] = candidate;
+            if (candidate.SelectedByDefault) transferPicks.Add(candidate.SlotIndex);
+        }
         var sets = SetCompression.Analyze(snapshot, MinPiecesForSet);
         setGroups = sets.Groups;
         var bags = InventoryReader.ReadAll();

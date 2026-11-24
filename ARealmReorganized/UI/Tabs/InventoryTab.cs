@@ -36,6 +36,7 @@ internal sealed class InventoryTab
             return;
         }
 
+        main.DrawStorePickControls();
         using var list = ImRaii.Child("##inventorylist", Vector2.Zero);
         if (list)
         {
