@@ -11,11 +11,11 @@ namespace ARealmReorganized;
 
 public sealed class Plugin : IDalamudPlugin
 {
-    public const string Name = "A Realm Reorganized";
+    public const string Name = "A Realm Reorganized+";
     private const string MainCommand = "/arr";
 
     public Configuration Config { get; }
-    public WindowSystem Windows { get; } = new("ARealmReorganized");
+    public WindowSystem Windows { get; } = new("ARealmReorganizedPlus");
     public MainWindow MainWindow { get; }
 
     public ICabinetService Cabinet { get; }
@@ -42,7 +42,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open A Realm Reorganized.",
+            HelpMessage = "Open A Realm Reorganized+.",
         });
 
         Service.PluginInterface.UiBuilder.Draw += Windows.Draw;

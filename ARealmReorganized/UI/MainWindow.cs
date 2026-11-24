@@ -38,7 +38,7 @@ public sealed class MainWindow : Window, IDisposable
     private readonly InventoryTab inventoryTab;
     private readonly RetainersTab retainersTab;
 
-    public MainWindow(Plugin plugin) : base("A Realm Reorganized##main")
+    public MainWindow(Plugin plugin) : base("A Realm Reorganized+##main")
     {
         this.plugin = plugin;
         Size = new Vector2(720, 560);
