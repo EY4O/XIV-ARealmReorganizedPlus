@@ -15,7 +15,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 
 ## ✨ Key Features
 
-- 🔍 **One scan** — reads the dresser, armoire, bags, Armoury Chest, saddlebag and retainer data, and lists everything that can be tidied.
+- 🔍 **One scan** — reads the dresser, armoire, bags, Armoury Chest, saddlebag and retainer data, lists everything that can be tidied, and rings it in colour in the game's own windows, as the original does.
 - 🗄️ **Dresser → Armoire** — moves loose dresser items the armoire can hold, in two stages, to free dresser slots.
 - 🎒 **Bags → Armoire** — stores carried items, and presses **Yes** only when the game's confirmation names the item it asked for.
 - 👗 **Sets into outfits** — regroups the pieces of a set into one outfit, so a whole set takes one dresser slot.
@@ -23,7 +23,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - 💎 **Materia retrieval** — tries to take the materia out of an item before the armoire strips it.
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
 - 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
-- 🎨 **In-game highlights** — the original's coloured rings still show where everything is in the game's own windows.
+- 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
 
 ---
 

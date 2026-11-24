@@ -82,6 +82,7 @@ internal sealed class DuplicatesTab
             DrawDyeSwatch(dresserCopy.Stain1, dresserCopy.SlotIndex * 2 + 1);
             ImGui.SameLine(0, 6);
             ImGui.TextUnformatted(name);
+            main.TryOnOnRightClick(item.ItemId);
             ImGui.SameLine();
             MainWindow.TextDisabledWrapped(drewCopy ? "another dresser copy" : locations);
             drewCopy = true;
@@ -92,6 +93,7 @@ internal sealed class DuplicatesTab
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(name);
+        main.TryOnOnRightClick(item.ItemId);
         ImGui.SameLine();
         MainWindow.TextDisabledWrapped(locations);
     }

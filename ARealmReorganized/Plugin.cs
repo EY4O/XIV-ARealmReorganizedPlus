@@ -53,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     internal ArmoireActions ArmoireActions { get; }
     internal SetActions SetActions { get; }
     internal MateriaActions MateriaActions { get; }
+    internal FittingRoom FittingRoom { get; } = new();
     internal GameProbe Probe { get; }
 
     private uint lastTerritory;
@@ -258,6 +259,15 @@ public sealed class Plugin : IDalamudPlugin
         var text = message.Message.TextValue;
         if (string.IsNullOrWhiteSpace(text) || text.Contains(Name, StringComparison.Ordinal)) return;
         ActionLog.Record("Game", message.LogKind.ToString(), text);
+    }
+
+    // Shows an item in the game's Try On window. Only a preview: nothing moves.
+    public void TryOn(uint itemId) => FittingRoom.TryOn(itemId);
+
+    // Shows every piece of a set in the Try On window, owned or not.
+    public void TryOnSet(uint setItemId)
+    {
+        if (OutfitSets.TryGetPieceIds(setItemId, out var pieceIds)) FittingRoom.TryOn(pieceIds);
     }
 
     // Halts at once, whether or not anything is running, and stays halted until Resume.
@@ -623,6 +633,7 @@ public sealed class Plugin : IDalamudPlugin
         WatchForInterruptions();
         Runner.Tick();
         Probe.Tick();
+        FittingRoom.Tick();
 
         if (!Service.ClientState.IsLoggedIn) return;
         Dresser.RefreshCacheIfLive();

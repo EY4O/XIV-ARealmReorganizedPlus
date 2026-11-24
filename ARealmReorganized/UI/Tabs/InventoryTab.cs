@@ -96,6 +96,7 @@ internal sealed class InventoryTab
 
         ImGui.SameLine();
         ImGui.TextUnformatted(main.ResolveItemName(candidate.Item.ItemId));
+        main.TryOnOnRightClick(candidate.Item.ItemId);
         if (candidate.Note.Length == 0) return;
 
         ImGui.SameLine();

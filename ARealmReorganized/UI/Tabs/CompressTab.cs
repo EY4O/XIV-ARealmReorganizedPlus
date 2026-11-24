@@ -69,6 +69,7 @@ internal sealed class CompressTab
 
         ImGui.SameLine();
         ImGui.TextUnformatted(candidate.Name);
+        main.TryOnSetOnRightClick(candidate.SetItemId);
         ImGui.SameLine();
         var summary = SummaryOf(candidate);
         if (candidate.DyedPieces > 0)
@@ -85,13 +86,16 @@ internal sealed class CompressTab
 
     private static string SummaryOf(SetCandidate set) => Plugin.DescribeSet(set);
 
-    private static void DrawSetSection(string label, string sectionId, List<SetGroup> sets)
+    private void DrawSetSection(string label, string sectionId, List<SetGroup> sets)
     {
         if (sets.Count == 0) return;
         var headerLabel = $"{label} ({sets.Count})###{sectionId}";
         if (!ImGui.CollapsingHeader(headerLabel, ImGuiTreeNodeFlags.DefaultOpen)) return;
 
         foreach (var g in sets)
+        {
             ImGui.TextUnformatted($"{g.Name}: {g.Pieces.Count}/{g.TotalPieces} pieces");
+            main.TryOnSetOnRightClick(g.SeriesId);
+        }
     }
 }

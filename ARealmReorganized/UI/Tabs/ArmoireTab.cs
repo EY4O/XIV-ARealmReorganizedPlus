@@ -25,6 +25,7 @@ internal sealed class ArmoireTab
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(main.ResolveItemName(itemId));
+            main.TryOnOnRightClick(itemId);
             var outfitId = main.OutfitOf(itemId);
             if (outfitId == 0) return;
             ImGui.SameLine();
@@ -43,6 +44,7 @@ internal sealed class ArmoireTab
 
         ImGui.SameLine();
         ImGui.TextUnformatted(main.ResolveItemName(itemId));
+        main.TryOnOnRightClick(itemId);
         if (candidate.Note.Length == 0) return;
 
         ImGui.SameLine();

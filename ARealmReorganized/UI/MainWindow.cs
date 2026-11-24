@@ -605,6 +605,27 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     {
         var name = ResolveItemName(entry.ItemId);
         ImGui.TextUnformatted(entry.IsHq ? $"{name} HQ" : name);
+        TryOnOnRightClick(entry.ItemId);
+    }
+
+    // A right click on an item's name shows the item in the game's fitting room, straight
+    // away and without a menu. Call it right after the name is drawn.
+    internal void TryOnOnRightClick(uint itemId)
+    {
+        if (RightClicked("the item")) plugin.TryOn(itemId);
+    }
+
+    // The same for a set's name: every piece of the set at once.
+    internal void TryOnSetOnRightClick(uint setItemId)
+    {
+        if (RightClicked("the full set")) plugin.TryOnSet(setItemId);
+    }
+
+    private static bool RightClicked(string what)
+    {
+        if (!ImGui.IsItemHovered()) return false;
+        ImGui.SetTooltip($"Right-click to try on {what}.");
+        return ImGui.IsItemClicked(ImGuiMouseButton.Right);
     }
 
     private void RunScan()
