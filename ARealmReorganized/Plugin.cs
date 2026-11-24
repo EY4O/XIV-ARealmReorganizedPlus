@@ -55,6 +55,9 @@ public sealed class Plugin : IDalamudPlugin
     // The dresser-to-armoire move is two runs with a walk between them. While the first
     // is going this holds it; once it ends, what it took out waits here for the second.
     private DresserRestoreBatch? dresserStage;
+
+    // The approved list behind a dresser-to-armoire move, kept across its cycles.
+    public TransferPlan? TransferPlan { get; private set; }
     private readonly HashSet<uint> pendingArmoire = new();
 
     public Plugin(IDalamudPluginInterface pi)
@@ -235,7 +238,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         Title = "dresser to the armoire, stage 1 of 2",
         Summary = $"{Moves(picks.Count)} from the Glamour Dresser to your inventory. " +
-                  "Then you open the armoire, and the plugin stores them there. Nothing is discarded.",
+                  "Then you open the armoire, and the plugin stores them there. If they do not all fit in one go, " +
+                  "the main window leads you through further cycles for the rest. Nothing is discarded.",
         Rows = picks
             .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed))
             .ToList(),
@@ -245,6 +249,7 @@ public sealed class Plugin : IDalamudPlugin
             var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
             if (!StartRun("Dresser to armoire, stage 1", batch.Build(picks))) return false;
             dresserStage = batch;
+            TransferPlan = new TransferPlan(picks);
             return true;
         },
     };
@@ -275,11 +280,50 @@ public sealed class Plugin : IDalamudPlugin
         return StartRun("Dresser to armoire, stage 2", batch.Build(picks));
     }
 
-    // The items stay in the bags, and in the Inventory tab, for the player to deal with.
-    public void CancelArmoireStage()
+    // Why the next dresser run of the plan cannot start right now, or null when it can.
+    public string? NextCycleBlocker =>
+        Halt.IsHalted ? "Halted. Clear the halt with Resume first."
+        : Runner.Running ? "A run is active."
+        : !DresserActions.IsDresserOpen ? "Close the armoire and open the Glamour Dresser first."
+        : null;
+
+    // How many of the copies still in the dresser the next run could take out now.
+    public int NextCycleFit()
     {
-        if (pendingArmoire.Count == 0) return;
-        ActionLog.Record("Run", "Cancelled", $"Armoire stage cancelled; {pendingArmoire.Count} items stay in your bags.");
+        if (TransferPlan is not { } plan) return 0;
+        try
+        {
+            return DresserActions.FitFor(plan.Remaining.Select(r => r.ItemId).ToList()).Fit;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
+    // Starts the plan's next run at the dresser, with what is still left of the approved
+    // list. No new preview: the list was approved when the plan began.
+    public bool StartNextCycle()
+    {
+        if (TransferPlan is not { } plan || plan.Remaining.Count == 0) return false;
+        var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
+        if (!StartRun($"Dresser to armoire, stage 1 (cycle {plan.Cycle + 1})", batch.Build(plan.Remaining))) return false;
+        dresserStage = batch;
+        plan.NextCycleStarted();
+        return true;
+    }
+
+    // Stops the plan where it is. What is in the bags stays there, and in the Inventory
+    // tab; what is in the dresser stays in the dresser.
+    public void EndTransferPlan()
+    {
+        if (TransferPlan is { } plan)
+            ActionLog.Record("Run", "Plan ended",
+                $"{plan.Stored(pendingArmoire.Count)} of {plan.Total} in the armoire, {pendingArmoire.Count} in your bags, " +
+                $"{plan.Remaining.Count} left in the dresser.");
+        else if (pendingArmoire.Count > 0)
+            ActionLog.Record("Run", "Cancelled", $"Armoire stage cancelled; {pendingArmoire.Count} items stay in your bags.");
+        TransferPlan = null;
         pendingArmoire.Clear();
     }
 
@@ -292,12 +336,21 @@ public sealed class Plugin : IDalamudPlugin
         {
             dresserStage = null;
             foreach (var moved in stage.Restored) pendingArmoire.Add(moved.ItemId);
-            return;
+            TransferPlan?.DresserRunEnded(stage.Restored, stage.LeftOut);
+        }
+        else if (pendingArmoire.Count > 0)
+        {
+            var stillCarried = ArmoireActions.ReadCarried().Select(c => c.ItemId).ToHashSet();
+            pendingArmoire.IntersectWith(stillCarried);
         }
 
-        if (pendingArmoire.Count == 0) return;
-        var stillCarried = ArmoireActions.ReadCarried().Select(c => c.ItemId).ToHashSet();
-        pendingArmoire.IntersectWith(stillCarried);
+        if (TransferPlan is { } plan && plan.IsDone(pendingArmoire.Count))
+        {
+            ActionLog.Record("Run", "Plan complete",
+                $"{plan.Stored(0)} of {plan.Total} in the armoire" +
+                (plan.LeftOut == 0 ? "." : $", {plan.LeftOut} left in the dresser because the game would not take them out."));
+            TransferPlan = null;
+        }
     }
 
     // What the preview window shows, and starts, for storing carried items in the armoire.

@@ -49,7 +49,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 2. Click **Scan**. Each tab now lists what it can do, with a tick beside every item.
 3. Pick a tab, for example **Dresser → Armoire**, and adjust the ticks. **Check all**, **Uncheck all** and **Defaults** work on the whole list.
 4. Click **Preview batch**, read the list and the warnings, then click **Start**. Keep the game window it names open.
-5. For **Dresser → Armoire**, a **Stage 2 of 2** prompt appears when the items are in your bags. Open the armoire, choose *Store an item.*, and click **Store N items**.
+5. For **Dresser → Armoire**, a guide appears under the status bar when the items are in your bags. Open the armoire, choose *Store an item.*, and click **Store N items**. If more are left, go back to the dresser and click **Take out the next N items**.
 6. To stop at any time, click the red **STOP** button or type `/arr stop`. Nothing moves again until you click **Resume**.
 
 ---
@@ -73,9 +73,10 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 
 The game never shows the dresser and the armoire together, so the move is two runs with a walk between them.
 
-- **Stage 1** runs at the open Glamour Dresser and takes the ticked items out to your bags.
-- The main window then shows **Stage 2 of 2** with the number of items waiting. Its button unlocks when the armoire's *Store an item.* window is open.
+- **Stage 1** runs at the open Glamour Dresser and takes out as many of the ticked items as your bags have room for.
+- The main window then shows a guide with the number of items waiting. Its **Store N items** button unlocks when the armoire's *Store an item.* window is open.
 - **Stage 2** stores exactly those items. If stage 1 was stopped part way, stage 2 covers what did come out.
+- When items are still left in the dresser, the guide offers **Take out the next N items** for the next cycle, with no new preview: the list was approved once, at the start. A progress bar shows how much of it is in the armoire, and **End plan** stops it where it is.
 
 One copy per item is offered, an undyed one when there is one. Pieces inside an outfit are listed and left alone, since the outfit already takes a single slot. Items used in a glamour plate are ticked and say so.
 </details>

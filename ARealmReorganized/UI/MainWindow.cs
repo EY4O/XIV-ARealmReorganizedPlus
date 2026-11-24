@@ -58,6 +58,10 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private BatchKind openBatch;
     private bool rescanRequested;
 
+    // How many items the plan's next dresser run could take, and how stale that count is.
+    private int nextCycleFit = -1;
+    private int nextCycleFitAge;
+
     private readonly ArmoireTab armoireTab;
     private readonly CompressTab compressTab;
     private readonly DuplicatesTab duplicatesTab;
@@ -210,7 +214,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         DrawStatusBar();
         ImGui.Separator();
-        DrawArmoireStagePrompt();
+        DrawTransferGuide();
 
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
         using (var body = ImRaii.Child("##body", new Vector2(0, -footerHeight)))
@@ -285,7 +289,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             _ => 0,
         };
         var showBatch = hasScanned && openBatch != BatchKind.None;
-        var batchReady = showBatch && picks > 0 && !running;
+        // While a dresser-to-armoire plan is under way, its guide starts the runs.
+        var planActive = openBatch == BatchKind.Transfer && (plugin.TransferPlan != null || plugin.PendingArmoireCount > 0);
+        var batchReady = showBatch && picks > 0 && !running && !planActive;
 
         var scanSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
         var batchLabel = $"Preview batch ({picks})";
@@ -323,6 +329,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(running ? "A run is active."
+                : planActive ? "A dresser to armoire plan is under way. Use the guide above, or end the plan there."
                 : picks > 0 ? "Show the list of moves. Nothing moves until you press Start there."
                 : openBatch == BatchKind.Store ? "Tick the items to store first."
                 : openBatch == BatchKind.Regroup ? "Tick the sets to regroup first."
@@ -351,41 +358,87 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         _ => plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList()),
     };
 
-    // Between the two halves of a dresser-to-armoire move: what is waiting in the bags,
-    // where to go, and the one button that starts the armoire half. It stays up until
-    // everything waiting has been stored or the player cancels.
-    private void DrawArmoireStagePrompt()
+    // The guide for a dresser-to-armoire move, shown under the status bar while there is
+    // something to do next: store what is in the bags, or take the next lot out of the
+    // dresser. It says where to go and has the one button that starts that run. It stays
+    // up until the approved list is done or the player ends the plan.
+    private void DrawTransferGuide()
     {
         var waiting = plugin.PendingArmoireCount;
-        if (waiting == 0 || plugin.Runner.Running) return;
+        var plan = plugin.TransferPlan;
+        var left = plan?.Remaining.Count ?? 0;
+        if (plugin.Runner.Running || (waiting == 0 && left == 0)) return;
 
-        Theme.Section("Stage 2 of 2");
+        Theme.Section(plan == null ? "Dresser to armoire" : $"Dresser to armoire - cycle {plan.Cycle + (waiting == 0 ? 1 : 0)}");
+        if (plan != null)
+        {
+            var stored = plan.Stored(waiting);
+            using (ImRaii.PushColor(ImGuiCol.PlotHistogram, Theme.Accent, Theme.On))
+                ImGui.ProgressBar(plan.Total == 0 ? 0f : (float)stored / plan.Total, new Vector2(-1, 0),
+                    $"{stored} of {plan.Total} in the armoire");
+        }
+
+        if (waiting > 0) DrawArmoireStage(waiting, left);
+        else DrawNextCycle(left);
+        ImGui.Separator();
+    }
+
+    private void DrawArmoireStage(int waiting, int left)
+    {
         ImGui.TextWrapped(
             $"{waiting} {(waiting == 1 ? "item is" : "items are")} in your bags, ready for the armoire. " +
-            "Close the Glamour Dresser, open the armoire and select \"Store an item.\"");
+            "Close the Glamour Dresser, open the armoire and select \"Store an item.\"" +
+            (left == 0 ? "" : $" {left} more {(left == 1 ? "is" : "are")} left in the dresser for the next cycle."));
         ImGui.Spacing();
 
+        var blocker = plugin.ArmoireStageBlocker;
+        DrawGuideButtons(
+            $"Store {waiting} {(waiting == 1 ? "item" : "items")}###armoireStage", blocker != null, plugin.StartArmoireStage,
+            blocker ?? "Store these items in the armoire now. For each one the plugin reads the game's " +
+            "confirmation and presses Yes only when it names that item.");
+    }
+
+    private void DrawNextCycle(int left)
+    {
+        // Counting what fits walks every bag slot, so it is not done on every frame.
+        if (++nextCycleFitAge >= 30 || nextCycleFit < 0)
+        {
+            nextCycleFit = plugin.NextCycleFit();
+            nextCycleFitAge = 0;
+        }
+        var fit = Math.Min(nextCycleFit, left);
+
+        ImGui.TextWrapped(
+            $"{left} {(left == 1 ? "item is" : "items are")} left in the dresser. " +
+            "Close the armoire and open the Glamour Dresser.");
+        ImGui.Spacing();
+
+        var blocker = plugin.NextCycleBlocker ?? (fit == 0 ? "There is no room in your bags for the next item." : null);
+        DrawGuideButtons(
+            $"Take out the next {fit} {(fit == 1 ? "item" : "items")}###nextCycle", blocker != null, plugin.StartNextCycle,
+            blocker ?? "Take the next items out of the dresser. They are the ones you approved when the plan began.");
+    }
+
+    // The run button, centred, with End plan beside it.
+    private void DrawGuideButtons(string label, bool locked, Func<bool> start, string tooltip)
+    {
         var style = ImGui.GetStyle();
-        var storeLabel = $"Store {waiting} {(waiting == 1 ? "item" : "items")}";
-        var storeSize = new Vector2(
-            Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(storeLabel).X + style.FramePadding.X * 2), 0);
-        var cancelSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
-        var width = storeSize.X + style.ItemSpacing.X + cancelSize.X;
+        var shown = label.Split("###")[0];
+        var startSize = new Vector2(
+            Math.Max(200 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(shown).X + style.FramePadding.X * 2), 0);
+        var endSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
+        var width = startSize.X + style.ItemSpacing.X + endSize.X;
         ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2) + ImGui.GetCursorPosX());
 
-        var blocker = plugin.ArmoireStageBlocker;
-        using (ImRaii.Disabled(blocker != null))
+        using (ImRaii.Disabled(locked))
         {
-            if (Theme.PrimaryButton($"{storeLabel}###armoireStage", storeSize)) plugin.StartArmoireStage();
+            if (Theme.PrimaryButton(label, startSize)) start();
         }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(blocker ?? "Store these items in the armoire now. For each one the plugin reads the game's " +
-                "confirmation and presses Yes only when it names that item.");
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(tooltip);
 
         ImGui.SameLine();
-        if (ImGui.Button("Cancel###armoireStageCancel", cancelSize)) plugin.CancelArmoireStage();
-        Tip("Forget this stage. The items stay in your bags, and in the Inventory tab.");
-        ImGui.Separator();
+        if (ImGui.Button("End plan###endPlan", endSize)) plugin.EndTransferPlan();
+        Tip("Stop here. Items in your bags stay there, and in the Inventory tab. Items in the dresser stay in the dresser.");
     }
 
     private void DrawStatusBar()

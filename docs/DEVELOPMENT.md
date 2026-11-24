@@ -38,6 +38,7 @@ dotnet test ARealmReorganized.sln
 | `RestoreRoomTests` | Room for dresser gear by where it lands: the bags or an Armoury Chest section, each with its own free slots |
 | `ArmoireStoreBatchTests` | Which carried items are ticked; the armoire's item keys; the store sequence and its confirmation check |
 | `DresserToArmoirePlanTests` | Which dresser copies go to the armoire; what stage 1 hands to stage 2 |
+| `TransferPlanTests` | The approved list behind a dresser-to-armoire move across its cycles: what is left, taken out, kept by the game |
 | `SetRegroupTests` | Which sets become outfits and from which pieces; the outfit sequence, prisms and halts |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |

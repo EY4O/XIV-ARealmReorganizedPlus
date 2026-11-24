@@ -47,6 +47,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
     private const int MaxSpaceRefusalsInARow = 3;
 
     private readonly List<RestoreCandidate> restoredPicks = [];
+    private readonly List<RestoreCandidate> leftOutPicks = [];
     private readonly HashSet<string> fullPlaces = [];
     private int restored;
     private int skipped;
@@ -56,6 +57,10 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
 
     // The copies the game has shown to be out of the dresser, as the run goes.
     public IReadOnlyList<RestoreCandidate> Restored => restoredPicks;
+
+    // The copies the game would not give up, which stay in the dresser. Copies held back
+    // only for lack of room are not among them: those can go in a later run.
+    public IReadOnlyList<RestoreCandidate> LeftOut => leftOutPicks;
 
     public IReadOnlyList<RunStep> Build(IReadOnlyList<RestoreCandidate> picks)
     {
@@ -101,6 +106,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
             log.Record(Action, "Skipped", "Unique item, and you already carry one. It stays in the dresser.", name);
             state.Skip = true;
             skipped++;
+            leftOutPicks.Add(pick);
             return StepResult.Done;
         }
 
@@ -127,6 +133,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         state.Skip = true;
         skipped++;
         refused++;
+        leftOutPicks.Add(pick);
 
         if (game.IsUnique(pick.ItemId))
         {
