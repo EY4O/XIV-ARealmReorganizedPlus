@@ -13,6 +13,13 @@ public sealed class Configuration : IPluginConfiguration
     public CabinetCache CachedCabinet { get; set; } = new();
     public Dictionary<ulong, RetainerInventoryCache> CachedRetainers { get; set; } = new();
 
+    // The look of the plugin's windows. Off returns them to Dalamud's own styling.
+    public bool UseTheme { get; set; } = true;
+    public UI.AccentChoice Accent { get; set; } = UI.AccentChoice.MoogleViolet;
+
+    // The player's own accent as 0xRRGGBB, used when Accent is Custom.
+    public uint CustomAccent { get; set; } = 0xA58BE8;
+
     public void Save() => Service.PluginInterface.SavePluginConfig(this);
 }
 

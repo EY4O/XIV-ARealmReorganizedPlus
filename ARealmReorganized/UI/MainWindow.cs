@@ -8,12 +8,14 @@ using ARealmReorganized.Models;
 using ARealmReorganized.Services;
 using ARealmReorganized.UI.Tabs;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Components;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
-using Dalamud.Interface.Windowing;
 
 namespace ARealmReorganized.UI;
 
-public sealed class MainWindow : Window, IDisposable
+public sealed class MainWindow : ThemedWindow, IDisposable
 {
     private readonly Plugin plugin;
 
@@ -37,6 +39,7 @@ public sealed class MainWindow : Window, IDisposable
     private readonly DuplicatesTab duplicatesTab;
     private readonly InventoryTab inventoryTab;
     private readonly RetainersTab retainersTab;
+    private readonly AboutTab aboutTab;
 
     public MainWindow(Plugin plugin) : base("A Realm Reorganized+##main")
     {
@@ -49,6 +52,7 @@ public sealed class MainWindow : Window, IDisposable
         duplicatesTab = new DuplicatesTab(this);
         inventoryTab = new InventoryTab(this);
         retainersTab = new RetainersTab(plugin, this);
+        aboutTab = new AboutTab();
     }
 
     public void Dispose() { }
@@ -66,14 +70,7 @@ public sealed class MainWindow : Window, IDisposable
 
     public override void Draw()
     {
-        ImGui.TextWrapped(
-            "Tidy up your glam collection! Scans your Glamour Dresser for items that can be moved to the Armoire, " +
-            "detects sets that can be regrouped, and helps you free inventory/retainers/chocobo space.");
-        ImGui.Separator();
-
-        DrawServiceStatus();
-        ImGui.Spacing();
-        DrawScanRow();
+        DrawStatusBar();
         ImGui.Separator();
 
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
@@ -87,21 +84,25 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawBody()
     {
-        if (!hasScanned)
-        {
-            TextDisabledWrapped("Press Scan to populate results.");
-            return;
-        }
-
-        DrawHighlightLegend();
+        if (hasScanned) DrawHighlightLegend();
         using var tabs = ImRaii.TabBar("##arrtabs");
         if (!tabs) return;
 
-        DrawTab(armoireTab.TabLabel, armoireTab.Draw);
-        DrawTab(compressTab.TabLabel, compressTab.Draw);
-        DrawTab(duplicatesTab.TabLabel, duplicatesTab.Draw);
-        DrawTab(inventoryTab.TabLabel, inventoryTab.Draw);
-        DrawTab(retainersTab.TabLabel, retainersTab.Draw);
+        DrawResultTab(armoireTab.TabLabel, armoireTab.Draw);
+        DrawResultTab(compressTab.TabLabel, compressTab.Draw);
+        DrawResultTab(duplicatesTab.TabLabel, duplicatesTab.Draw);
+        DrawResultTab(inventoryTab.TabLabel, inventoryTab.Draw);
+        DrawResultTab(retainersTab.TabLabel, retainersTab.Draw);
+        DrawTab(aboutTab.TabLabel, aboutTab.Draw);
+    }
+
+    // A tab that lists scan results, so it has nothing to show until there has been a scan.
+    private void DrawResultTab(string label, Action draw)
+    {
+        using var tab = ImRaii.TabItem(label);
+        if (!tab) return;
+        if (hasScanned) draw();
+        else TextDisabledWrapped("Press Scan to populate results.");
     }
 
     private static void DrawTab(string label, Action draw)
@@ -110,23 +111,17 @@ public sealed class MainWindow : Window, IDisposable
         if (tab) draw();
     }
 
+    // The view's main action sits centred under the lists; the batch buttons join it there.
     private void DrawFooter()
     {
         ImGui.Separator();
-        using var kofiColors = ImRaii.PushColor(ImGuiCol.Button, new Vector4(1f, 0.37f, 0.36f, 1f))
-            .Push(ImGuiCol.ButtonHovered, new Vector4(1f, 0.5f, 0.48f, 1f))
-            .Push(ImGuiCol.ButtonActive, new Vector4(0.85f, 0.3f, 0.3f, 1f));
-        if (ImGui.SmallButton("♥ Support on Ko-fi"))
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "https://ko-fi.com/nepharyas",
-                UseShellExecute = true,
-            });
-        }
+        var size = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
+        ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - size.X) / 2) + ImGui.GetCursorPosX());
+        if (Theme.PrimaryButton("Scan", size)) RunScan();
+        Tip("Read the dresser, armoire, bags and retainer data, and list what can be tidied up.");
     }
 
-    private void DrawServiceStatus()
+    private void DrawStatusBar()
     {
         var dresserCache = plugin.Config.CachedDresser;
         var cabinetCache = plugin.Config.CachedCabinet;
@@ -134,22 +129,53 @@ public sealed class MainWindow : Window, IDisposable
         // Counted by slot so it matches the dresser's own counter; the pieces inside an
         // outfit share its slot.
         var dresserSlotsUsed = dresserCache.Slots.Select(s => s.Slot).Distinct().Count();
-        var dresserMsg = DescribeCache(
-            "dresser", plugin.Dresser.IsLive, dresserCache.RefreshedAt, $"{dresserSlotsUsed} items");
-        var cabinetMsg = DescribeCache(
-            "armoire", plugin.Cabinet.IsLive, cabinetCache.RefreshedAt, $"{cabinetCache.StoredIds.Count} stored");
 
-        TextDisabledWrapped($"{dresserMsg}    {cabinetMsg}");
+        ImGui.AlignTextToFramePadding();
+        DrawCacheCount(
+            "Dresser", dresserSlotsUsed, "slots in use", plugin.Dresser.IsLive, dresserCache.RefreshedAt,
+            "Open the Glamour Dresser to load it.");
+        Divider();
+        DrawCacheCount(
+            "Armoire", cabinetCache.StoredIds.Count, "items stored", plugin.Cabinet.IsLive, cabinetCache.RefreshedAt,
+            "Open the Armoire to load it.");
+        Divider();
+
+        ImGui.TextUnformatted("Status:");
+        ImGui.SameLine();
+        Theme.Pill(hasScanned ? "Idle" : "Not scanned", hasScanned ? Tone.Neutral : Tone.Warning);
+        Tip(hasScanned ? "Nothing is running." : "Press Scan to list what can be tidied up.");
+        Divider();
+
+        if (ImGuiComponents.IconButton("headerSettings", FontAwesomeIcon.Cog)) plugin.ToggleConfig();
+        Tip("Settings.");
     }
 
-    // While the game still holds the data there's nothing to warn about, so the age only
-    // shows up once we're working from our own saved copy and it might have drifted.
-    private static string DescribeCache(string label, bool isLive, DateTime refreshedAt, string contents)
+    // While the game still holds the data there's nothing to warn about, so the count only
+    // dims, and its age only shows, once we're working from our own saved copy and it
+    // might have drifted.
+    private static void DrawCacheCount(
+        string label, int count, string unit, bool isLive, DateTime refreshedAt, string loadHint)
     {
-        if (refreshedAt == DateTime.MinValue) return $"{label}: not seen yet";
-        return isLive
-            ? $"{label}: {contents}"
-            : $"{label}: {contents}, cached {Humanize(DateTime.UtcNow - refreshedAt)} ago";
+        var seen = refreshedAt != DateTime.MinValue;
+        using (ImRaii.PushColor(ImGuiCol.Text, Theme.Muted, !isLive))
+            ImGui.TextUnformatted(seen ? $"{label} {count}" : $"{label} --");
+        if (!ImGui.IsItemHovered()) return;
+        ImGui.SetTooltip(
+            !seen ? $"Not seen yet. {loadHint}"
+            : isLive ? $"{count} {unit}. Live data from the game."
+            : $"{count} {unit}. Saved copy from {Humanize(DateTime.UtcNow - refreshedAt)} ago. {loadHint}");
+    }
+
+    private static void Divider()
+    {
+        ImGui.SameLine();
+        ImGui.TextDisabled("|");
+        ImGui.SameLine();
+    }
+
+    private static void Tip(string text)
+    {
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(text);
     }
 
     internal static string Humanize(TimeSpan ts)
@@ -208,7 +234,7 @@ public sealed class MainWindow : Window, IDisposable
         if (saddlebagAvailable) return;
         using (ImRaii.TextWrapPos(0f))
         {
-            ImGui.TextColored(UiColors.Warning,
+            ImGui.TextColored(Theme.Warning,
                 "Your saddlebag wasn't readable when you scanned, which happens in instances and until you open it. "
                 + "Anything in it may be missing from the lists below, so open the saddlebag once and scan again.");
         }
@@ -220,7 +246,7 @@ public sealed class MainWindow : Window, IDisposable
         if (plugin.Cabinet.IsFresh) return;
         using (ImRaii.TextWrapPos(0f))
         {
-            ImGui.TextColored(UiColors.Warning,
+            ImGui.TextColored(Theme.Warning,
                 "Open the Armoire once this session to load stored-item data. Until then, items already in the armoire may show in the lists below.");
         }
         ImGui.Spacing();
@@ -230,11 +256,6 @@ public sealed class MainWindow : Window, IDisposable
     {
         var name = ResolveItemName(entry.ItemId);
         ImGui.TextUnformatted(entry.IsHq ? $"{name} HQ" : name);
-    }
-
-    private void DrawScanRow()
-    {
-        if (ImGui.Button("Scan")) RunScan();
     }
 
     private void RunScan()

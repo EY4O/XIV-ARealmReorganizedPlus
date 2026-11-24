@@ -17,6 +17,7 @@ public sealed class Plugin : IDalamudPlugin
     public Configuration Config { get; }
     public WindowSystem Windows { get; } = new("ARealmReorganizedPlus");
     public MainWindow MainWindow { get; }
+    public ConfigWindow ConfigWindow { get; }
 
     public ICabinetService Cabinet { get; }
     public IGlamourDresserService Dresser { get; }
@@ -29,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.Create<Service>();
 
         Config = Service.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Theme.Use(Config);
 
         Eligibility = new ArmoireEligibility();
         Service.Log.Information("Loaded {Count} armoire-eligible items.", Eligibility.Count);
@@ -38,15 +40,18 @@ public sealed class Plugin : IDalamudPlugin
         Highlighter = new InventoryHighlighter(pi);
 
         MainWindow = new MainWindow(this);
+        ConfigWindow = new ConfigWindow(this);
         Windows.AddWindow(MainWindow);
+        Windows.AddWindow(ConfigWindow);
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open A Realm Reorganized+.",
+            HelpMessage = "Open A Realm Reorganized+. \"/arr config\" opens the settings.",
         });
 
         Service.PluginInterface.UiBuilder.Draw += Windows.Draw;
         Service.PluginInterface.UiBuilder.OpenMainUi += OpenMain;
+        Service.PluginInterface.UiBuilder.OpenConfigUi += ToggleConfig;
         Service.Framework.Update += OnFrameworkUpdate;
     }
 
@@ -55,6 +60,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.Framework.Update -= OnFrameworkUpdate;
         Service.PluginInterface.UiBuilder.Draw -= Windows.Draw;
         Service.PluginInterface.UiBuilder.OpenMainUi -= OpenMain;
+        Service.PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfig;
         Service.CommandManager.RemoveHandler(MainCommand);
         DisposeOnGameThread(Highlighter);
         Windows.RemoveAllWindows();
@@ -74,7 +80,21 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     private void OpenMain() => MainWindow.IsOpen = true;
-    private void OnCommand(string _, string __) => MainWindow.Toggle();
+    public void ToggleConfig() => ConfigWindow.Toggle();
+
+    private void OnCommand(string _, string args)
+    {
+        switch (args.Trim().ToLowerInvariant())
+        {
+            case "config":
+            case "settings":
+                ToggleConfig();
+                break;
+            default:
+                MainWindow.Toggle();
+                break;
+        }
+    }
 
     private void OnFrameworkUpdate(IFramework _)
     {
