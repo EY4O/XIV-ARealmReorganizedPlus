@@ -44,6 +44,7 @@ public sealed class Plugin : IDalamudPlugin
     internal DresserActions DresserActions { get; } = new();
     internal ArmoireActions ArmoireActions { get; }
     internal SetActions SetActions { get; }
+    internal MateriaActions MateriaActions { get; }
     internal GameProbe Probe { get; }
 
     private uint lastTerritory;
@@ -72,6 +73,7 @@ public sealed class Plugin : IDalamudPlugin
         Probe = new GameProbe(this);
         ArmoireActions = new ArmoireActions(this);
         SetActions = new SetActions(DresserActions);
+        MateriaActions = new MateriaActions(DresserActions);
         Runner.Changed += OnRunChanged;
         Halt.Halted += OnHalted;
 
@@ -375,6 +377,55 @@ public sealed class Plugin : IDalamudPlugin
         var info = $"Glamour prisms: you have {prisms}, and the ticked sets need {pieces}.";
         if (prisms == 0) return new(info, caution, "You have no glamour prisms in your inventory.");
         if (prisms < pieces) info += " The batch ends when the prisms run out.";
+        return new(info, caution);
+    }
+
+    // What the preview window shows, and starts, for retrieving materia before storage.
+    public BatchPreview PreviewMateriaRetrieve(IReadOnlyList<StoreCandidate> picks)
+    {
+        var materia = picks.Sum(p => p.Item.MateriaCount);
+        return new BatchPreview
+        {
+            Title = "retrieve materia",
+            Summary = $"The plugin tries to retrieve {materia} materia from {picks.Count} " +
+                      $"{(picks.Count == 1 ? "item" : "items")}, one at a time, through the game's own Materia Retrieval " +
+                      "window. The items stay in your bags, ready for the armoire afterwards.",
+            Rows = picks
+                .Select(p => new PreviewRow(
+                    MainWindow.ResolveItemName(p.Item.ItemId), $"{p.Item.MateriaCount} materia", false))
+                .ToList(),
+            Check = CheckMateriaRetrieve,
+            Start = () =>
+            {
+                var batch = new MateriaRetrieveBatch(MateriaActions, Pacing, ActionLog, FreeSlotReserve);
+                return StartRun("Retrieve materia", batch.Build(picks));
+            },
+        };
+    }
+
+    private PreviewState CheckMateriaRetrieve()
+    {
+        const string caution =
+            "The game decides each retrieval. A retrieval that fails destroys that materia, and the game showed a " +
+            "success rate of only 40% for a grade XII. Storing the item with its materia would destroy it for certain.";
+        if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
+        if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
+        if (MateriaActions.IsBusyWindowOpen)
+            return new(Caution: caution, Blocker: "Close the Glamour Dresser and the armoire first.");
+
+        int free;
+        try
+        {
+            free = DresserActions.FreeInventorySlots();
+        }
+        catch (InvalidOperationException)
+        {
+            return new(Caution: caution, Blocker: "The inventory is not loaded yet.");
+        }
+
+        var info = $"Free inventory slots: {free}. Each retrieved materia needs room, and the batch keeps {FreeSlotReserve} free.";
+        if (free <= FreeSlotReserve)
+            return new(info, caution, $"The inventory has {free} free slots, and the batch keeps {FreeSlotReserve} free.");
         return new(info, caution);
     }
 

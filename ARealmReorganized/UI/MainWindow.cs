@@ -291,7 +291,17 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var batchLabel = $"Preview batch ({picks})";
         var batchSize = new Vector2(
             Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(batchLabel).X + style.FramePadding.X * 2), 0);
-        var width = scanSize.X + (showBatch ? style.ItemSpacing.X + batchSize.X : 0);
+        // Ticked items with materia can have it retrieved first, as a batch of its own.
+        var materiaPicks = openBatch == BatchKind.Store && hasScanned
+            ? storeCandidates.Where(c => storePicks.Contains(c.Item.Key) && c.Item.MateriaCount > 0).ToList()
+            : [];
+        var materiaLabel = $"Retrieve materia ({materiaPicks.Count})";
+        var materiaSize = new Vector2(
+            Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(materiaLabel).X + style.FramePadding.X * 2), 0);
+        var showMateria = materiaPicks.Count > 0;
+
+        var width = scanSize.X + (showBatch ? style.ItemSpacing.X + batchSize.X : 0)
+                    + (showMateria ? style.ItemSpacing.X + materiaSize.X : 0);
         ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2) + ImGui.GetCursorPosX());
 
         // A scan mid-run would redraw the lists a batch is working from.
@@ -317,6 +327,18 @@ public sealed class MainWindow : ThemedWindow, IDisposable
                 : openBatch == BatchKind.Store ? "Tick the items to store first."
                 : openBatch == BatchKind.Regroup ? "Tick the sets to regroup first."
                 : "Tick the dresser copies to take out first.");
+
+        if (!showMateria) return;
+        ImGui.SameLine();
+        using (ImRaii.Disabled(running))
+        {
+            if (ImGui.Button($"{materiaLabel}###retrieveMateria", materiaSize))
+                plugin.BatchPreview.Show(plugin.PreviewMateriaRetrieve(materiaPicks));
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(running ? "A run is active."
+                : "Try to retrieve the materia from the ticked items before you store them. " +
+                  "The game can fail a retrieval, and a failure destroys that materia.");
     }
 
     private BatchPreview BuildPreview() => openBatch switch
