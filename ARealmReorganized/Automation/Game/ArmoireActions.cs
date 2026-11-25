@@ -76,7 +76,12 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
     public bool IsStoreWindowOpen => OpenAddon(StoreAddon) != null;
 
     // Every carried copy of an item the armoire could still take.
-    public IReadOnlyList<CarriedItem> ReadCarried()
+    public IReadOnlyList<CarriedItem> ReadCarried() => Read(plugin.Cabinet.IsStorable);
+
+    // Every carried copy of an item the armoire already holds.
+    public IReadOnlyList<CarriedItem> ReadCarriedHeld() => Read(plugin.Cabinet.IsAlreadyStored);
+
+    private IReadOnlyList<CarriedItem> Read(Func<uint, bool> wanted)
     {
         var result = new List<CarriedItem>();
         var manager = InventoryManager.Instance();
@@ -93,7 +98,7 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
                 var slot = container->GetInventorySlot(i);
                 if (slot == null || slot->ItemId == 0) continue;
                 var itemId = slot->ItemId;
-                if (!plugin.Cabinet.IsStorable(itemId)) continue;
+                if (!wanted(itemId)) continue;
                 if (!plugin.Eligibility.TryGetCabinetId(itemId, out var cabinetId)) continue;
                 if (!keys.TryGetValue(cabinetId, out var storeKey)) continue;
 

@@ -25,6 +25,12 @@ public sealed class BatchPreview
 
     // Starts the run; false when it could not start.
     public required Func<bool> Start { get; init; }
+
+    // What the button that starts the run says. A batch that destroys something names it.
+    public string StartLabel { get; init; } = "Start";
+
+    // True for a batch that cannot be undone; its start button is drawn as a danger.
+    public bool Destructive { get; init; }
 }
 
 // The one approval before a batch runs: the full list of moves, what could stop it, and
@@ -74,7 +80,9 @@ public sealed class BatchPreviewWindow : ThemedWindow
         var buttonSize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
         using (ImRaii.Disabled(state.Blocker != null || batch.Rows.Count == 0))
         {
-            if (Theme.PrimaryButton("Start", buttonSize) && batch.Start()) IsOpen = false;
+            var label = $"{batch.StartLabel}###start";
+            var pressed = batch.Destructive ? Theme.DangerButton(label, buttonSize) : Theme.PrimaryButton(label, buttonSize);
+            if (pressed && batch.Start()) IsOpen = false;
         }
         ImGui.SameLine();
         if (ImGui.Button("Cancel", buttonSize)) IsOpen = false;

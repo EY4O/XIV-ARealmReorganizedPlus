@@ -1,37 +1,25 @@
-using System;
 using System.Collections.Generic;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Services;
-using Dalamud.Game.NativeWrapper;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using FFXIVClientStructs.FFXIV.Component.GUI;
-using AtkValueType = FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType;
 using LuminaMateria = Lumina.Excel.Sheets.Materia;
 
 namespace ARealmReorganized.Automation.Game;
 
 // The live game behind the materia batch. Everything here must run on the game thread.
 //
-// The path was read off a retrieval done by hand (the /arr probe recording): the item's
-// menu lists its entries as text, choosing one sends (0, its position, 0), and cancelling
-// sends (0, -1, 0). Retrieve Materia opens the Materia Retrieval window, which says which
-// bag and slot it is about, names the materia and its success rate, and has Begin and
-// Return buttons.
+// The path was read off a retrieval done by hand (the /arr probe recording): Retrieve
+// Materia in the item's menu (see ItemMenu) opens the Materia Retrieval window, which
+// says which bag and slot it is about, names the materia and its success rate, and has
+// Begin and Return buttons.
 internal sealed unsafe class MateriaActions : IMateriaActions
 {
-    private const string MenuAddon = "ContextMenu";
     private const string DialogAddon = "MateriaRetrieveDialog";
     private const string DresserAddon = "MiragePrismPrismBox";
     private const string ArmoireAddon = "Cabinet";
 
     // The menu entry is found by its text, which is the English client's.
     private const string RetrieveEntryText = "Retrieve Materia";
-
-    // Where the menu keeps things in its values: the number of entries first, then from
-    // here the entry texts, then one flag per entry that is set when it is greyed out.
-    private const int MenuCountIndex = 0;
-    private const int MenuFirstEntryIndex = 8;
 
     private const int DialogContainerIndex = 1;
     private const int DialogSlotIndex = 2;
@@ -97,38 +85,22 @@ internal sealed unsafe class MateriaActions : IMateriaActions
         return total;
     }
 
-    public void OpenItemMenu(CarriedItem item)
-    {
-        var agent = AgentInventoryContext.Instance();
-        var inventory = AgentModule.Instance()->GetAgentByInternalId(AgentId.Inventory);
-        if (agent == null || inventory == null) throw new InvalidOperationException("The item menu is not available.");
-        agent->OpenForItemSlot((InventoryType)item.Container, item.Slot, 0, inventory->GetAddonId());
-    }
+    public void OpenItemMenu(CarriedItem item) => ItemMenu.Open(item);
 
     public RetrieveEntry RetrieveEntry
     {
         get
         {
-            var values = MenuValues();
-            if (values == null) return RetrieveEntry.MenuNotOpen;
-            var index = FindRetrieveEntry(values, out var disabled);
-            if (index < 0) return RetrieveEntry.NotOffered;
-            return disabled ? RetrieveEntry.Disabled : RetrieveEntry.Available;
+            var entry = ItemMenu.Find(RetrieveEntryText);
+            if (!entry.MenuOpen) return RetrieveEntry.MenuNotOpen;
+            if (!entry.Offered) return RetrieveEntry.NotOffered;
+            return entry.Disabled ? RetrieveEntry.Disabled : RetrieveEntry.Available;
         }
     }
 
-    public void ChooseRetrieve()
-    {
-        var values = MenuValues() ?? throw new InvalidOperationException("The item menu is not open.");
-        var index = FindRetrieveEntry(values, out var disabled);
-        if (index < 0 || disabled) throw new InvalidOperationException("The item menu does not offer Retrieve Materia.");
-        SendMenuChoice(index);
-    }
+    public void ChooseRetrieve() => ItemMenu.Choose(RetrieveEntryText);
 
-    public void CloseItemMenu()
-    {
-        if (OpenAddon(MenuAddon) != null) SendMenuChoice(-1);
-    }
+    public void CloseItemMenu() => ItemMenu.Close();
 
     public RetrieveDialog? Dialog
     {
@@ -162,73 +134,15 @@ internal sealed unsafe class MateriaActions : IMateriaActions
         return slot != null && slot->ItemId == item.ItemId ? slot : null;
     }
 
-    private static List<object?>? MenuValues() => Values(MenuAddon);
-
-    // The position of Retrieve Materia among the menu's entries, or -1.
-    private static int FindRetrieveEntry(List<object?> values, out bool disabled)
-    {
-        disabled = false;
-        if (values.Count <= MenuFirstEntryIndex) return -1;
-        var count = values[MenuCountIndex] switch
-        {
-            uint u => (int)u,
-            int i => i,
-            _ => 0,
-        };
-
-        for (var entry = 0; entry < count && MenuFirstEntryIndex + entry < values.Count; entry++)
-        {
-            if (!string.Equals(Text(values[MenuFirstEntryIndex + entry]), RetrieveEntryText, StringComparison.OrdinalIgnoreCase))
-                continue;
-            var flagIndex = MenuFirstEntryIndex + count + entry;
-            disabled = flagIndex < values.Count && values[flagIndex] is int flag && flag != 0;
-            return entry;
-        }
-        return -1;
-    }
-
-    private static void SendMenuChoice(int index)
-    {
-        var addon = OpenAddon(MenuAddon);
-        if (addon == null) throw new InvalidOperationException("The item menu is not open.");
-
-        var values = stackalloc AtkValue[5];
-        values[0].Type = AtkValueType.Int;
-        values[0].Int = 0;
-        values[1].Type = AtkValueType.Int;
-        values[1].Int = index;
-        values[2].Type = AtkValueType.UInt;
-        values[2].UInt = 0;
-        values[3].Type = AtkValueType.Undefined;
-        values[4].Type = AtkValueType.Undefined;
-        addon->FireCallback(5, values, true);
-    }
-
     private static bool PressDialogButton(int param)
     {
-        var addon = OpenAddon(DialogAddon);
+        var addon = GameWindows.Open(DialogAddon);
         return addon != null && Clicks.ButtonWithParam(addon, param);
     }
 
-    private static bool IsOpen(string name) => OpenAddon(name) != null;
+    private static bool IsOpen(string name) => GameWindows.Open(name) != null;
 
-    private static AtkUnitBase* OpenAddon(string name)
-    {
-        var wrapper = Service.GameGui.GetAddonByName(name, 1);
-        if (wrapper.IsNull || !wrapper.IsReady || !wrapper.IsVisible) return null;
-        return (AtkUnitBase*)wrapper.Address;
-    }
+    private static List<object?>? Values(string addonName) => GameWindows.Values(addonName);
 
-    // The window's values as plain objects, or null when it is not open and ready.
-    private static List<object?>? Values(string addonName)
-    {
-        var wrapper = Service.GameGui.GetAddonByName(addonName, 1);
-        if (wrapper.IsNull || !wrapper.IsReady || !wrapper.IsVisible) return null;
-        var result = new List<object?>();
-        foreach (AtkValuePtr value in wrapper.AtkValues)
-            result.Add(value.IsNull ? null : value.GetValue());
-        return result;
-    }
-
-    private static string Text(object? value) => value?.ToString()?.Trim() ?? "";
+    private static string Text(object? value) => GameWindows.Text(value);
 }

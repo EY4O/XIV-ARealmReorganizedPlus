@@ -41,6 +41,13 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private readonly Dictionary<ushort, RestoreCandidate> restoreCandidateBySlot = new();
     private readonly HashSet<ushort> restorePicks = new();
 
+    // The carried copies of items the armoire already holds that can be discarded, by
+    // item, the ticked ones by bag slot, and why the other items must stay.
+    private IReadOnlyList<DiscardCandidate> discardCandidates = Array.Empty<DiscardCandidate>();
+    private readonly Dictionary<uint, List<DiscardCandidate>> discardCandidatesByItem = new();
+    private IReadOnlyDictionary<uint, string> discardKept = new Dictionary<uint, string>();
+    private readonly HashSet<int> discardPicks = new();
+
     // The carried copies offered for the armoire batch, and the ticked ones by bag slot.
     private IReadOnlyList<StoreCandidate> storeCandidates = Array.Empty<StoreCandidate>();
     private readonly HashSet<int> storePicks = new();
@@ -108,6 +115,19 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         else restorePicks.Remove(slot);
     }
 
+    internal IReadOnlyList<DiscardCandidate> DiscardCandidatesFor(uint itemId) =>
+        discardCandidatesByItem.TryGetValue(itemId, out var copies) ? copies : Array.Empty<DiscardCandidate>();
+
+    // Why the carried copies of this item cannot be discarded, or null.
+    internal string? DiscardKeptReason(uint itemId) => discardKept.GetValueOrDefault(itemId);
+    internal bool IsDiscardPicked(int key) => discardPicks.Contains(key);
+
+    internal void SetDiscardPicked(int key, bool picked)
+    {
+        if (picked) discardPicks.Add(key);
+        else discardPicks.Remove(key);
+    }
+
     internal RestoreCandidate? TransferCandidateFor(uint itemId) => transferCandidateByItem.GetValueOrDefault(itemId);
     internal bool IsTransferPicked(ushort slot) => transferPicks.Contains(slot);
 
@@ -143,11 +163,25 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         none: transferPicks.Clear,
         defaults: () => Repick(transferPicks, transferCandidates, c => c.SlotIndex, c => c.SelectedByDefault));
 
+    // The Duplicates tab has two kinds of tick, dresser copies to take out and carried
+    // copies to discard, and these buttons set both.
     internal void DrawRestorePickControls() => DrawPickControls(
-        "restore", restorePicks.Count, restoreCandidates.Count,
-        all: () => Repick(restorePicks, restoreCandidates, c => c.SlotIndex, _ => true),
-        none: restorePicks.Clear,
-        defaults: () => Repick(restorePicks, restoreCandidates, c => c.SlotIndex, c => c.SelectedByDefault));
+        "restore", restorePicks.Count + discardPicks.Count, restoreCandidates.Count + discardCandidates.Count,
+        all: () =>
+        {
+            Repick(restorePicks, restoreCandidates, c => c.SlotIndex, _ => true);
+            Repick(discardPicks, discardCandidates, c => c.Item.Key, _ => true);
+        },
+        none: () =>
+        {
+            restorePicks.Clear();
+            discardPicks.Clear();
+        },
+        defaults: () =>
+        {
+            Repick(restorePicks, restoreCandidates, c => c.SlotIndex, c => c.SelectedByDefault);
+            Repick(discardPicks, discardCandidates, c => c.Item.Key, c => c.SelectedByDefault);
+        });
 
     internal void DrawSetPickControls() => DrawPickControls(
         "sets", setPicks.Count, setCandidates.Count,
@@ -306,9 +340,18 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var materiaSize = new Vector2(
             Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(materiaLabel).X + style.FramePadding.X * 2), 0);
         var showMateria = materiaPicks.Count > 0;
+        // Ticked carried copies of items the armoire holds can be discarded, as a batch of its own.
+        var discardList = openBatch == BatchKind.Duplicates && hasScanned
+            ? discardCandidates.Where(c => discardPicks.Contains(c.Item.Key)).ToList()
+            : [];
+        var discardLabel = $"Discard copies ({discardList.Count})";
+        var discardSize = new Vector2(
+            Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(discardLabel).X + style.FramePadding.X * 2), 0);
+        var showDiscard = discardList.Count > 0;
 
         var width = scanSize.X + (showBatch ? style.ItemSpacing.X + batchSize.X : 0)
-                    + (showMateria ? style.ItemSpacing.X + materiaSize.X : 0);
+                    + (showMateria ? style.ItemSpacing.X + materiaSize.X : 0)
+                    + (showDiscard ? style.ItemSpacing.X + discardSize.X : 0);
         ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2) + ImGui.GetCursorPosX());
 
         // A scan mid-run would redraw the lists a batch is working from.
@@ -336,17 +379,33 @@ public sealed class MainWindow : ThemedWindow, IDisposable
                 : openBatch == BatchKind.Regroup ? "Tick the sets to regroup first."
                 : "Tick the dresser copies to take out first.");
 
-        if (!showMateria) return;
-        ImGui.SameLine();
-        using (ImRaii.Disabled(running))
+        if (showMateria)
         {
-            if (ImGui.Button($"{materiaLabel}###retrieveMateria", materiaSize))
-                plugin.BatchPreview.Show(plugin.PreviewMateriaRetrieve(materiaPicks));
+            ImGui.SameLine();
+            using (ImRaii.Disabled(running))
+            {
+                if (ImGui.Button($"{materiaLabel}###retrieveMateria", materiaSize))
+                    plugin.BatchPreview.Show(plugin.PreviewMateriaRetrieve(materiaPicks));
+            }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(running ? "A run is active."
+                    : "Try to retrieve the materia from the ticked items before you store them. " +
+                      "The game can fail a retrieval, and a failure destroys that materia.");
         }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(running ? "A run is active."
-                : "Try to retrieve the materia from the ticked items before you store them. " +
-                  "The game can fail a retrieval, and a failure destroys that materia.");
+
+        if (showDiscard)
+        {
+            ImGui.SameLine();
+            using (ImRaii.Disabled(running))
+            {
+                if (Theme.DangerButton($"{discardLabel}###discardCopies", discardSize))
+                    plugin.BatchPreview.Show(plugin.PreviewArmoireDiscard(discardList));
+            }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(running ? "A run is active."
+                    : "Show the list of carried copies to discard. The armoire keeps its own copy of each item. " +
+                      "Nothing is discarded until you press Discard there, and a discard is permanent.");
+        }
     }
 
     private BatchPreview BuildPreview() => openBatch switch
@@ -679,6 +738,26 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         {
             restoreCandidateBySlot[candidate.SlotIndex] = candidate;
             if (candidate.SelectedByDefault) restorePicks.Add(candidate.SlotIndex);
+        }
+        // Only copies of items the Duplicates tab lists are offered, so that no copy is
+        // ever ticked for discarding without a row on screen to show it.
+        var listedInArmoire = duplicates.ArmoireRedundant.Concat(duplicates.MultipleCopies)
+            .Where(item => item.InArmoire)
+            .Select(item => item.ItemId)
+            .ToHashSet();
+        var discardOffer = ArmoireDiscardPlan.Build(
+            plugin.DiscardActions.ReadHeldCopies().Where(copy => listedInArmoire.Contains(copy.ItemId)),
+            plugin.DiscardActions.GrandCompanyAccepts);
+        discardCandidates = discardOffer.Candidates;
+        discardKept = discardOffer.Kept;
+        discardCandidatesByItem.Clear();
+        discardPicks.Clear();
+        foreach (var candidate in discardCandidates)
+        {
+            if (!discardCandidatesByItem.TryGetValue(candidate.Item.ItemId, out var copies))
+                discardCandidatesByItem[candidate.Item.ItemId] = copies = new List<DiscardCandidate>();
+            copies.Add(candidate);
+            if (candidate.SelectedByDefault) discardPicks.Add(candidate.Item.Key);
         }
         storeCandidates = ArmoireStorePlan.Candidates(plugin.ArmoireActions.ReadCarried());
         storePicks.Clear();

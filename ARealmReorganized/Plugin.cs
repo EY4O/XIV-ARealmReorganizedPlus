@@ -59,6 +59,7 @@ public sealed class Plugin : IDalamudPlugin
     internal ArmoireActions ArmoireActions { get; }
     internal SetActions SetActions { get; }
     internal MateriaActions MateriaActions { get; }
+    internal DiscardActions DiscardActions { get; }
     internal FittingRoom FittingRoom { get; } = new();
     internal GameProbe Probe { get; }
 
@@ -97,6 +98,7 @@ public sealed class Plugin : IDalamudPlugin
         ArmoireActions = new ArmoireActions(this);
         SetActions = new SetActions(DresserActions);
         MateriaActions = new MateriaActions(DresserActions);
+        DiscardActions = new DiscardActions(ArmoireActions);
         Runner.Changed += OnRunChanged;
         Halt.Halted += OnHalted;
 
@@ -608,6 +610,50 @@ public sealed class Plugin : IDalamudPlugin
         var info = $"Free inventory slots: {free}. Each retrieved materia needs room, and the batch keeps {FreeSlotReserve} free.";
         if (free <= FreeSlotReserve)
             return new(info, caution, $"The inventory has {free} free slots, and the batch keeps {FreeSlotReserve} free.");
+        return new(info, caution);
+    }
+
+    // What the preview window shows, and starts, for discarding carried copies of items
+    // the armoire already holds. This is the one batch that destroys something.
+    public BatchPreview PreviewArmoireDiscard(IReadOnlyList<DiscardCandidate> picks)
+    {
+        var withMateria = picks.Count(p => p.Item.MateriaCount > 0);
+        var dyed = picks.Count(p => p.Item.IsDyed);
+        return new BatchPreview
+        {
+            Title = "discard copies the armoire holds",
+            Summary = $"{(picks.Count == 1 ? "1 copy is" : $"{picks.Count} copies are")} discarded from your inventory " +
+                      "and Armoury Chest. The armoire keeps its own copy of each item. For each one the plugin reads the " +
+                      "game's confirmation and presses Yes only when it asks to discard that item.",
+            Rows = picks
+                .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, p.Note.Length > 0))
+                .ToList(),
+            Check = () => CheckArmoireDiscard(withMateria, dyed),
+            Start = () =>
+            {
+                var batch = new ArmoireDiscardBatch(DiscardActions, Pacing, ActionLog);
+                return StartRun("Discard copies", batch.Build(picks));
+            },
+            StartLabel = "Discard",
+            Destructive = true,
+        };
+    }
+
+    private PreviewState CheckArmoireDiscard(int withMateria, int dyed)
+    {
+        var caution = "A discard is permanent. The game cannot give a discarded copy back." +
+                      (withMateria == 0 ? "" : $" {withMateria} of these {(withMateria == 1 ? "has" : "have")} melded materia, which is lost.") +
+                      (dyed == 0 ? "" : $" {dyed} of these {(dyed == 1 ? "is" : "are")} dyed, and the armoire's copy has no dye.");
+        const string info =
+            "A copy stays in your inventory if the game does not show the item in the armoire at that moment, " +
+            "if the Grand Company accepts it in an Expert Delivery, or if a gear set uses it.";
+        if (Halt.IsHalted) return new(info, caution, "Halted. Clear the halt with Resume first.");
+        if (Runner.Running) return new(info, caution, "Another run is active.");
+        if (DiscardActions.IsBusyWindowOpen)
+            return new(info, caution, "Close the Glamour Dresser and the armoire first.");
+        if (!DiscardActions.IsArmoireLoaded)
+            return new(info, caution,
+                "Open the armoire once in this session, then close it. The plugin must read from the game what the armoire holds.");
         return new(info, caution);
     }
 

@@ -20,6 +20,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - 🎒 **Bags → Armoire** — stores carried items, and presses **Yes** only when the game's confirmation names the item it asked for.
 - 👗 **Sets into outfits** — regroups the pieces of a set into one outfit, so a whole set takes one dresser slot.
 - ♻️ **Duplicates out** — takes spare dresser copies out to your inventory, and keeps dyed copies by default.
+- 🗑️ **Spare copies discarded** — discards a carried copy of an item the armoire already holds, and keeps anything the Grand Company would take or a gear set uses.
 - 💎 **Materia retrieval** — tries to take the materia out of an item before the armoire strips it.
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
 - 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
@@ -59,7 +60,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 <details>
 <summary><b>🛡️ Safety</b></summary>
 
-- The plugin has no function that discards, sells or desynthesizes an item. Every batch only moves items between the dresser, the armoire and your bags.
+- Every batch but one only moves items between the dresser, the armoire and your bags. The one exception is **Discard copies** in the **Duplicates** tab, which discards carried copies of items the armoire already holds. It has its own red button, its own preview and its own guards (see below). The plugin has no function that sells or desynthesizes an item.
 - Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there.
 - Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
 - The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file.
@@ -109,6 +110,24 @@ The game builds an outfit only from pieces you are carrying. So for each set the
 Only loose dresser copies are offered. A copy starts ticked when something else already covers the item: the armoire holds it, a dyed copy or an outfit in the dresser has it, or an earlier undyed copy stays. A dyed copy is never ticked by default.
 
 The game refuses to take out a unique item when you already hold one. The batch leaves that copy in the dresser, logs it, and carries on.
+</details>
+
+<details>
+<summary><b>🗑️ Discarding copies the armoire already holds</b></summary>
+
+The armoire keeps one of each item forever, so a second copy in your bags only takes up space. In the **Duplicates** tab, each carried copy of such an item has a red tick, and a red **Discard copies** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Discard*, then **Yes** on the game's confirmation.
+
+**A discard is permanent.** So a copy is discarded only when all of this holds, checked again while the batch runs:
+
+- The game itself shows the item in the armoire at that moment. Open the armoire once per session so the plugin can read it.
+- The bag slot still holds the very copy the scan saw: same item, dye, materia and glamour.
+- The Grand Company would not take it in an Expert Delivery. Gear with a pink, green or blue icon and a vendor sell value is kept for that, and its row says so.
+- No gear set uses the item.
+- The game's confirmation asks to discard that very item. Anything else is answered **No** and the run halts.
+
+A copy that fails a guard stays in your inventory, and the log says why. Copies inside an outfit, on a retainer or in the saddlebag are never offered. The Grand Company rule comes from the community wikis, so read the preview before you approve it.
+
+The menu entry and the confirmation are found by their English text, so this batch needs the English game client.
 </details>
 
 <details>

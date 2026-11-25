@@ -165,10 +165,10 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
     // The dialog writes most items as common nouns, lower case and with an article ("the
     // pair of archmage's thighboots"), and only proper names as they are listed ("Gae
     // Assail"). So the name is looked for without regard to case, in either form.
-    private static bool Mentions(string text, string name) =>
+    internal static bool Mentions(string text, string name) =>
         name.Length > 0 && text.Contains(name, StringComparison.OrdinalIgnoreCase);
 
-    private static string Shorten(string text) => text.Length <= 90 ? text : text[..90] + "...";
+    internal static string Shorten(string text) => text.Length <= 90 ? text : text[..90] + "...";
 
     private sealed class PickState
     {

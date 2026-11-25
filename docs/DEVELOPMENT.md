@@ -13,7 +13,7 @@ ARealmReorganized.Tests/           unit tests
 docs/                              this file, README images
 ```
 
-`Engine` and `Batches` never touch the game. Each batch talks to it through a small interface (`IDresserActions`, `IArmoireActions`, `ISetActions`, `IMateriaActions`), which the tests replace with a fake that behaves like the recorded game.
+`Engine` and `Batches` never touch the game. Each batch talks to it through a small interface (`IDresserActions`, `IArmoireActions`, `ISetActions`, `IMateriaActions`, `IDiscardActions`), which the tests replace with a fake that behaves like the recorded game.
 
 ## Run it locally
 
@@ -42,6 +42,7 @@ dotnet test ARealmReorganized.sln
 | `DresserToArmoirePlanTests` | Which dresser copies go to the armoire; what stage 1 hands to stage 2 |
 | `TransferPlanTests` | The approved list behind a dresser-to-armoire move across its cycles: what is left, taken out, kept by the game |
 | `SetRegroupTests` | Which sets become outfits and from which pieces; the outfit sequence, prisms and halts |
+| `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
 

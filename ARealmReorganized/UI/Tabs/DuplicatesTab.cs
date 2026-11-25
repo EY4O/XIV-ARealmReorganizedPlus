@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
@@ -44,7 +45,8 @@ internal sealed class DuplicatesTab
         {
             DrawSection(
                 "Already in the armoire", "armoiredupes", duplicates.ArmoireRedundant,
-                "The armoire keeps one forever; these copies just take up space. Dyed bag or retainer copies may be worth keeping.");
+                "The armoire keeps one forever; these copies just take up space. Dyed bag or retainer copies may be worth keeping. " +
+                "A row has no tick when its copy is inside an outfit, on a retainer or in the saddlebag, or when it is kept for the reason shown.");
             DrawSection(
                 "Multiple copies", "multidupes", duplicates.MultipleCopies,
                 "You own these more than once, pick which to keep.");
@@ -71,6 +73,7 @@ internal sealed class DuplicatesTab
         // named by outfit in that text.
         var name = main.ResolveItemName(item.ItemId);
         var locations = DescribeLocations(item);
+        if (main.DiscardKeptReason(item.ItemId) is { } keptReason) locations += $". Kept: {keptReason}.";
         var drewCopy = false;
         foreach (var dresserCopy in item.DresserCopies)
         {
@@ -87,9 +90,25 @@ internal sealed class DuplicatesTab
             MainWindow.TextDisabledWrapped(drewCopy ? "another dresser copy" : locations);
             drewCopy = true;
         }
+
+        // One line per carried copy that can be discarded because the armoire holds the
+        // item: its own tick, drawn as a danger, then the name.
+        foreach (var candidate in main.DiscardCandidatesFor(item.ItemId))
+        {
+            DrawDiscardPick(candidate);
+            ImGui.SameLine();
+            ImGui.TextUnformatted(name);
+            main.TryOnOnRightClick(item.ItemId);
+            ImGui.SameLine();
+            var where = drewCopy
+                ? candidate.Item.Location == StoreLocation.Inventory ? "copy in your bags" : "copy in the Armoury Chest"
+                : locations;
+            MainWindow.TextDisabledWrapped(candidate.Note.Length == 0 ? where : $"{where}. {candidate.Note}");
+            drewCopy = true;
+        }
         if (drewCopy) return;
 
-        // Nothing loose in the dresser, so nothing to tick: indent to line up with the rest.
+        // Nothing to take out or discard, so nothing to tick: indent to line up with the rest.
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(name);
@@ -108,6 +127,22 @@ internal sealed class DuplicatesTab
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && main.RestoreCandidateAt(slot) is { } candidate)
             ImGui.SetTooltip($"{candidate.Note}\nTicked copies move from the dresser to your inventory.");
+    }
+
+    // The tick that puts this carried copy in the discard batch.
+    private void DrawDiscardPick(DiscardCandidate candidate)
+    {
+        var key = candidate.Item.Key;
+        var picked = main.IsDiscardPicked(key);
+        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.PushColor(ImGuiCol.CheckMark, Theme.Danger))
+        {
+            if (ImGui.Checkbox($"##discard{key}", ref picked)) main.SetDiscardPicked(key, picked);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(
+                "Ticked copies are discarded from your inventory. The armoire keeps its own copy.\n" +
+                "A discard is permanent. Nothing is discarded until you approve the preview.");
     }
 
     private string DescribeLocations(DuplicateDetection.DuplicatedItem item)
