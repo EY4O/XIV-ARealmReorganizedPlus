@@ -67,7 +67,7 @@ public sealed class SetRegroupBatch(
                 steps.Add(new RunStep($"Find {name}", () => Locate(piece, name, state, pieceState), ConfirmTimeout));
             }
             steps.Add(new RunStep($"Store {set.Name}", () => Store(set, state), SendTimeout));
-            steps.Add(new RunStep($"Confirm {set.Name}", () => Confirm(set, state), ConfirmTimeout));
+            steps.Add(new RunStep($"Confirm {set.Name}", () => Confirm(set, state), ConfirmTimeout, EndsItem: true));
         }
         steps.Add(new RunStep("Finish", () => Finish(picks.Count), SendTimeout));
         return steps;

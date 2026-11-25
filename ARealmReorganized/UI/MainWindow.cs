@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using ARealmReorganized.Automation.Batches;
+using ARealmReorganized.Automation.Engine;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using ARealmReorganized.Services;
@@ -467,7 +468,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var (status, tone, detail) = RunStatus();
         Theme.Pill(status, tone);
         Tip(detail);
-        ImGui.SameLine(pillStart + Theme.PillWidth("Not scanned") + ImGui.GetStyle().ItemSpacing.X);
+        ImGui.SameLine(pillStart + Theme.PillWidth(WidestStatus) + ImGui.GetStyle().ItemSpacing.X);
 
         if (plugin.Halt.IsHalted)
         {
@@ -486,6 +487,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         Tip("Settings.");
     }
 
+    // The longest text the pill is given room for, so STOP stays put as the count climbs.
+    private const string WidestStatus = "Running 888 of 888";
+
     // What the pill says and why, in order of what matters most to know.
     private (string Status, Tone Tone, string Detail) RunStatus()
     {
@@ -493,7 +497,12 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         if (plugin.Halt.IsHalted)
             return ("Halted", Tone.Danger, $"{plugin.Halt.Reason}\nLook at the game, then press Resume.");
         if (runner.Running)
-            return ("Running", Tone.Accent, $"{runner.Status}\n{runner.CompletedSteps} of {runner.TotalSteps} steps done.");
+        {
+            if (runner.TotalItems == 0) return ("Running", Tone.Accent, runner.Status);
+            var count = $"{runner.CompletedItems} of {runner.TotalItems}";
+            var left = runner.TimeLeft is { } time ? $", {RunProgress.TimeLeft(time)}" : "";
+            return ($"Running {count}", Tone.Accent, $"{runner.Status}\n{count} done{left}");
+        }
         if (!hasScanned)
             return ("Not scanned", Tone.Warning, "Press Scan to list what can be tidied up.");
         return ("Idle", Tone.Neutral, "Nothing is running.");

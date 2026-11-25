@@ -65,7 +65,7 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
             steps.Add(new RunStep($"Find {name}", () => ShowLocation(item, name, state), SendTimeout));
             steps.Add(new RunStep($"Store {name}", () => Request(item, name, state), SendTimeout));
             steps.Add(new RunStep($"Confirm {name}", () => Answer(item, name, state), DialogTimeout));
-            steps.Add(new RunStep($"Check {name}", () => Verify(item, name, state), VerifyTimeout));
+            steps.Add(new RunStep($"Check {name}", () => Verify(item, name, state), VerifyTimeout, EndsItem: true));
         }
         steps.Add(new RunStep("Finish", () => Finish(picks.Count), SendTimeout));
         return steps;

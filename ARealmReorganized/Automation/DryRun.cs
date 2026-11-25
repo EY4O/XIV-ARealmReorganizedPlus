@@ -22,7 +22,7 @@ public static class DryRun
                 if (!pacer.TryAcquire(name)) return StepResult.Wait;
                 log.Record("Test run", "Step done", "No item was moved.", name);
                 return StepResult.Done;
-            }, TimeSpan.FromSeconds(30)));
+            }, TimeSpan.FromSeconds(30), EndsItem: true));
         }
         return steps;
     }

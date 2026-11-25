@@ -88,7 +88,7 @@ public sealed class MateriaRetrieveBatch(IMateriaActions game, ActionPacer pacer
                 steps.Add(new RunStep($"Choose retrieval for {name}", () => Choose(name, itemState, state), WindowTimeout));
                 steps.Add(new RunStep($"Begin retrieval from {name}", () => Begin(item, name, state), WindowTimeout));
                 steps.Add(new RunStep($"Retrieve from {name}", () => AwaitRetrieval(item, name, state), RetrievalTimeout));
-                steps.Add(new RunStep($"Result for {name}", () => Result(name, state), SendTimeout));
+                steps.Add(new RunStep($"Result for {name}", () => Result(name, state), SendTimeout, EndsItem: true));
             }
         }
         steps.Add(new RunStep("Finish", Finish, SendTimeout));

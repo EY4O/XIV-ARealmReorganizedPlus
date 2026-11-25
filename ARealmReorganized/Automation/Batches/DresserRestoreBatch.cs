@@ -83,7 +83,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
             var name = game.ItemName(pick.ItemId);
             var state = new PickState();
             steps.Add(new RunStep($"Restore {name}", () => Send(pick, name, state), SendTimeout));
-            steps.Add(new RunStep($"Confirm {name}", () => Confirm(pick, name, state), ConfirmTimeout));
+            steps.Add(new RunStep($"Confirm {name}", () => Confirm(pick, name, state), ConfirmTimeout, EndsItem: true));
         }
         steps.Add(new RunStep("Finish", () => Finish(picks.Count), SendTimeout));
         return steps;
