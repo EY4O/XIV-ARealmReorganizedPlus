@@ -34,6 +34,7 @@ dotnet test ARealmReorganized.sln
 | Suite | Covers |
 |---|---|
 | `EngineTests` | Task runner, halt switch, pacer, log and the dry run |
+| `LimitsTests` | The player's limits and pace stay inside their safe ranges, whatever the config file holds |
 | `DresserRestoreBatchTests` | Which duplicate copies are ticked; taking copies out of the dresser, refusals, the free-slot limit |
 | `RestoreRoomTests` | Room for dresser gear by where it lands: the bags or an Armoury Chest section, each with its own free slots |
 | `ArmoireStoreBatchTests` | Which carried items are ticked; the armoire's item keys; the store sequence and its confirmation check |

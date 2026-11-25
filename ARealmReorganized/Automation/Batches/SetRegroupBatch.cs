@@ -39,7 +39,8 @@ public interface ISetActions : IDresserActions
 //
 // As in the plain dresser batch, a piece the game will not take out is asked for a few
 // times before it is left loose: the game refuses and then accepts the same slot.
-public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionLog log, int maxAttempts = 5)
+public sealed class SetRegroupBatch(
+    ISetActions game, ActionPacer pacer, ActionLog log, int maxAttempts = 5, int prismReserve = 0)
 {
     public const string Action = "Outfit";
 
@@ -88,9 +89,10 @@ public sealed class SetRegroupBatch(ISetActions game, ActionPacer pacer, ActionL
                 $"The outfit {set.Name} is no longer in dresser slot {outfitSlot}. Scan again before the next batch.");
 
         var prisms = game.GlamourPrisms();
-        if (prisms < set.PrismCost)
+        if (prisms - set.PrismCost < prismReserve)
         {
-            endedEarly = $"{prisms} glamour prisms left; {set.Name} needs {set.PrismCost}.";
+            endedEarly = $"{prisms} glamour prisms left; {set.Name} needs {set.PrismCost}" +
+                         (prismReserve == 0 ? "." : $" and the batch keeps {prismReserve}.");
             state.Skip = true;
             return StepResult.Done;
         }

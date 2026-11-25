@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ARealmReorganized.Automation.Batches;
+using ARealmReorganized.Automation.Engine;
 using ARealmReorganized.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
@@ -41,18 +42,14 @@ internal sealed unsafe class DresserActions : IDresserActions
     ];
 
     private readonly Configuration config;
-    private readonly int inventoryReserve;
-    private readonly int armouryReserve;
 
     // A copy that was just asked out of the dresser, and where that item already sat, so
     // the slot it arrives in can be told apart.
     private (uint ItemId, HashSet<(InventoryType, int)> Before)? pendingArrival;
 
-    public DresserActions(Configuration config, int inventoryReserve, int armouryReserve)
+    public DresserActions(Configuration config)
     {
         this.config = config;
-        this.inventoryReserve = inventoryReserve;
-        this.armouryReserve = armouryReserve;
     }
 
     // Gear from the dresser lands in the bags or in the Armoury Chest section for its
@@ -61,8 +58,9 @@ internal sealed unsafe class DresserActions : IDresserActions
     {
         LearnArrival();
         if (config.RestoresArriveIn == RestoreArrival.ArmouryChest && SectionFor(itemId) is { } section)
-            return new RestoreRoom(FreeIn(section.Section), armouryReserve, $"the Armoury Chest ({section.Label})");
-        return new RestoreRoom(FreeInventorySlots(), inventoryReserve, "your inventory");
+            return new RestoreRoom(
+                FreeIn(section.Section), Limits.FreeArmourySlots(config.FreeArmourySlots), $"the Armoury Chest ({section.Label})");
+        return new RestoreRoom(FreeInventorySlots(), Limits.FreeBagSlots(config.FreeBagSlots), "your inventory");
     }
 
     // How many of these items a batch could take out now, and where they would go.

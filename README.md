@@ -64,8 +64,8 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 - Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
 - The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file.
 - A run halts when something is not as expected: the game window was closed, an item is no longer where the scan saw it, the game gave no answer in time, you changed zone or logged out. A halt stays until you click **Resume**.
-- Moves are spaced by a random one to two seconds, and only one batch runs at a time.
-- Batches that fill your inventory keep 5 slots free and end cleanly when they reach that limit.
+- Moves are spaced by a random wait, one to two seconds unless you set it slower, and only one batch runs at a time. The wait cannot be set under one second.
+- Batches that fill your inventory keep bag slots free, 5 unless you change it, and end cleanly when they reach that limit.
 - Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour.
 </details>
 
@@ -97,7 +97,7 @@ The armoire window cannot take items from the chocobo saddlebag. Those stay a pl
 
 The game builds an outfit only from pieces you are carrying. So for each set the batch takes the loose pieces out of the dresser, then stores them again as one outfit, and waits until the dresser shows the outfit holding them.
 
-- **Each piece costs one glamour prism.** The preview shows what the ticked sets need against what you carry, and the batch ends cleanly when the prisms run out.
+- **Each piece costs one glamour prism.** The preview shows what the ticked sets need against what you carry, and the batch ends cleanly when the prisms run out, or when it reaches the number you told it to keep.
 - Partial sets work too: a new outfit needs at least two pieces, and pieces can be added to an outfit that already exists.
 - Carried pieces that complete a set go in as well, unless they have materia or belong to a gear set.
 - **An outfit keeps no dye.** Dyed pieces are included, and the set says how many will lose their dye.
@@ -132,7 +132,14 @@ The menu entry is found by its English text, so this batch needs the English gam
 | `/arr resume` | Clears the halt. |
 | `/arr probe` | Starts or stops a read-only recording of the game's windows (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). |
 
-The settings hold the look: **Use the plugin theme**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
+The settings window has four parts:
+
+- **Limits** — **Free bag slots**, **Free Armoury Chest slots**, and **Glamour prisms to keep**.
+- **Pace** — the **Shortest** and **Longest wait between moves**, from one to five seconds.
+- **Stop** — a **Stop hotkey** that halts a run from the keyboard, even with the plugin's windows closed.
+- **Interface** — **Use the plugin theme**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
+
+Limits and pace are locked while a run is going.
 </details>
 
 ---

@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using ARealmReorganized.Automation.Engine;
+using ARealmReorganized.Services;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
@@ -8,26 +10,131 @@ using Dalamud.Interface.Windowing;
 
 namespace ARealmReorganized.UI;
 
-// The settings window. For now it holds the look only; the automation settings join it
-// when the automation does.
+// The settings window: the limits the batches keep to, the stop hotkey, and the look.
 public sealed class ConfigWindow : ThemedWindow
 {
     private readonly Plugin plugin;
+    private bool capturingHotkey;
 
     public ConfigWindow(Plugin plugin) : base("A Realm Reorganized+ Settings###ARRPlusConfig", ImGuiWindowFlags.NoCollapse)
     {
         this.plugin = plugin;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(460, 300),
+            MinimumSize = new Vector2(500, 420),
             MaximumSize = new Vector2(900, 1200),
         };
     }
 
+    // Closing the window while it waits for a key must not leave the next key press bound.
+    public override void OnClose()
+    {
+        plugin.Input.CancelCapture();
+        capturingHotkey = false;
+    }
+
     public override void Draw()
     {
-        var changed = DrawInterface();
+        var changed = DrawLimits();
+        changed |= DrawPace();
+        DrawStopHotkey();
+        changed |= DrawInterface();
         if (changed) plugin.Config.Save();
+    }
+
+    // A run reads its limits when it starts, so they are locked while one is going.
+    private bool DrawLimits()
+    {
+        var c = plugin.Config;
+        var changed = false;
+
+        Theme.Section("Limits");
+        using var locked = ImRaii.Disabled(plugin.Runner.Running);
+        using var grid = Grid("##limitsGrid");
+        if (!grid.Success) return false;
+
+        changed |= Row("Free bag slots",
+            "How many inventory bag slots a batch leaves free. A batch that takes items out of the dresser, or " +
+            "retrieves materia, ends cleanly when it gets down to this.",
+            () => IntField("##freeBags", Limits.FreeBagSlots(c.FreeBagSlots), 0, Limits.MaxFreeBagSlots, v => c.FreeBagSlots = v));
+        changed |= Row("Free Armoury Chest slots",
+            "How many slots a batch leaves free in each Armoury Chest section. It only counts when your game puts " +
+            "gear from the dresser there instead of in the bags.",
+            () => IntField("##freeArmoury", Limits.FreeArmourySlots(c.FreeArmourySlots), 0, Limits.MaxFreeArmourySlots,
+                v => c.FreeArmourySlots = v));
+        changed |= Row("Glamour prisms to keep",
+            "How many glamour prisms the set batch leaves in your inventory. Each piece that goes into an outfit " +
+            "costs one, and the batch ends cleanly rather than go under this.",
+            () => IntField("##prisms", Limits.PrismReserve(c.PrismReserve), 0, Limits.MaxPrismReserve, v => c.PrismReserve = v));
+        return changed;
+    }
+
+    private bool DrawPace()
+    {
+        var c = plugin.Config;
+        var changed = false;
+        var (min, max) = Limits.Pace(c.PaceMinMilliseconds, c.PaceMaxMilliseconds);
+
+        Theme.Section("Pace");
+        using var locked = ImRaii.Disabled(plugin.Runner.Running);
+        using var grid = Grid("##paceGrid");
+        if (!grid.Success) return false;
+
+        changed |= Row("Shortest wait between moves",
+            "Every move waits a fresh, random time between the shortest and the longest. It cannot be set under " +
+            "one second.",
+            () => SecondsField("##paceMin", min, Limits.FastestPaceMilliseconds, Limits.SlowestPaceMilliseconds, v =>
+            {
+                c.PaceMinMilliseconds = v;
+                if (c.PaceMaxMilliseconds < v) c.PaceMaxMilliseconds = v;
+            }));
+        changed |= Row("Longest wait between moves",
+            "The longest a move waits. A wider range makes the rhythm less even.",
+            () => SecondsField("##paceMax", max, min, Limits.SlowestPaceMilliseconds, v => c.PaceMaxMilliseconds = v));
+        return changed;
+    }
+
+    private void DrawStopHotkey()
+    {
+        var c = plugin.Config;
+
+        Theme.Section("Stop");
+        using var grid = Grid("##stopGrid");
+        if (!grid.Success) return;
+
+        Row("Stop hotkey",
+            "Halts a run at once, wherever the cursor is and even with this plugin's windows closed. The same as the " +
+            "STOP button and /arr stop.",
+            () =>
+            {
+                if (capturingHotkey && plugin.Input.IsCapturing)
+                {
+                    ImGui.AlignTextToFramePadding();
+                    ImGui.TextUnformatted("Press a key combination... (Esc cancels)");
+                    return false;
+                }
+                capturingHotkey = false;
+
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(StopHotkeyWatcher.Describe(c.StopHotkey));
+                ImGui.SameLine();
+                if (ImGui.Button("Set##stopHotkey"))
+                {
+                    capturingHotkey = true;
+                    plugin.Input.BeginCapture(hotkey =>
+                    {
+                        c.StopHotkey = hotkey;
+                        c.Save();
+                    });
+                }
+                ImGui.SameLine();
+                if (ImGui.Button("Clear##stopHotkey"))
+                {
+                    c.StopHotkey = new Hotkey();
+                    c.Save();
+                }
+                return false;
+            });
     }
 
     private bool DrawInterface()
@@ -36,13 +143,10 @@ public sealed class ConfigWindow : ThemedWindow
         var changed = false;
 
         Theme.Section("Interface");
-        using (var grid = ImRaii.Table("##interfaceGrid", 2, ImGuiTableFlags.SizingStretchProp))
+        using (var grid = Grid("##interfaceGrid"))
         {
-            if (grid)
+            if (grid.Success)
             {
-                ImGui.TableSetupColumn("##label", ImGuiTableColumnFlags.WidthStretch, 0.45f);
-                ImGui.TableSetupColumn("##control", ImGuiTableColumnFlags.WidthStretch, 0.55f);
-
                 changed |= Row("Use the plugin theme",
                     "Dark panels, rounded corners, and one accent colour on each window's main button, the checkmarks " +
                     "and the selected tab. Off returns the plugin's windows to Dalamud's own styling. STOP stays red " +
@@ -97,6 +201,37 @@ public sealed class ConfigWindow : ThemedWindow
         if (!ImGui.Combo("##accent", ref index, names)) return false;
         c.Accent = Theme.Accents[index].Choice;
         return true;
+    }
+
+    private static bool IntField(string id, int value, int min, int max, Action<int> set)
+    {
+        var edited = value;
+        if (!ImGui.InputInt(id, ref edited)) return false;
+        edited = Math.Clamp(edited, min, max);
+        if (edited == value) return false;
+        set(edited);
+        return true;
+    }
+
+    // A wait shown in seconds and stored in milliseconds, to the nearest tenth of a second.
+    private static bool SecondsField(string id, int milliseconds, int minMilliseconds, int maxMilliseconds, Action<int> set)
+    {
+        var seconds = milliseconds / 1000f;
+        if (!ImGui.SliderFloat(id, ref seconds, minMilliseconds / 1000f, maxMilliseconds / 1000f, "%.1f s")) return false;
+        var edited = Math.Clamp((int)MathF.Round(seconds * 10) * 100, minMilliseconds, maxMilliseconds);
+        if (edited == milliseconds) return false;
+        set(edited);
+        return true;
+    }
+
+    // Two columns: the label with its help marker, then the control.
+    private static ImRaii.TableDisposable Grid(string id)
+    {
+        var grid = ImRaii.Table(id, 2, ImGuiTableFlags.SizingStretchProp);
+        if (!grid.Success) return grid;
+        ImGui.TableSetupColumn("##label", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+        ImGui.TableSetupColumn("##control", ImGuiTableColumnFlags.WidthStretch, 0.55f);
+        return grid;
     }
 
     private static bool Row(string label, string help, Func<bool> control)

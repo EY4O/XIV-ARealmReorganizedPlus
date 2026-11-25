@@ -237,6 +237,9 @@ public class SetRegroupBatchTests
 
         // One attempt per piece unless a test is about asking again.
         public int MaxAttempts = 1;
+
+        // How many glamour prisms the batch is told to leave alone.
+        public int PrismReserve;
         private readonly ActionPacer pacer;
 
         public Rig()
@@ -255,7 +258,7 @@ public class SetRegroupBatchTests
         }
 
         public void Start(params SetCandidate[] picks) =>
-            Runner.Start(new SetRegroupBatch(Game, pacer, Log, MaxAttempts).Build(picks));
+            Runner.Start(new SetRegroupBatch(Game, pacer, Log, MaxAttempts, PrismReserve).Build(picks));
 
         public void Frame()
         {
@@ -476,6 +479,39 @@ public class SetRegroupBatchTests
         Assert.Equal("Ended early", last.Outcome);
         Assert.Contains("1 glamour prisms left; Set 9100 needs 2.", last.Detail);
         Assert.True(rig.Game.Dresser.ContainsKey(11));
+    }
+
+    [Fact]
+    public void ThePrismReserveIsLeftAlone()
+    {
+        var rig = new Rig { PrismReserve = 10 };
+        rig.Game.Prisms = 13;
+        rig.Start(rig.LooseSet(9000, (101, 1), (102, 2)), rig.LooseSet(9100, (201, 11), (202, 12)));
+
+        rig.RunToEnd();
+
+        // The first set takes 13 down to 11; the second would take it under the 10 to keep.
+        Assert.Equal([9000u], rig.Game.StoreCalls.Select(c => c.SetItemId));
+        Assert.Equal(11, rig.Game.Prisms);
+        Assert.False(rig.Halt.IsHalted);
+
+        var last = rig.Log.Snapshot()[^1];
+        Assert.Equal("Ended early", last.Outcome);
+        Assert.Contains("11 glamour prisms left; Set 9100 needs 2 and the batch keeps 10.", last.Detail);
+        Assert.True(rig.Game.Dresser.ContainsKey(11));
+    }
+
+    [Fact]
+    public void ASetThatWouldEndExactlyOnTheReserveStillGoes()
+    {
+        var rig = new Rig { PrismReserve = 10 };
+        rig.Game.Prisms = 12;
+        rig.Start(rig.LooseSet(9000, (101, 1), (102, 2)));
+
+        rig.RunToEnd();
+
+        Assert.Single(rig.Game.StoreCalls);
+        Assert.Equal(10, rig.Game.Prisms);
     }
 
     [Fact]

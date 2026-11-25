@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ARealmReorganized.Automation.Engine;
 using Dalamud.Configuration;
 
 namespace ARealmReorganized;
@@ -7,6 +8,18 @@ namespace ARealmReorganized;
 // Where the game puts gear that comes out of the Glamour Dresser. It depends on a game
 // setting the plugin cannot read, so it is learned by watching where a copy arrives.
 public enum RestoreArrival { Unknown, Inventory, ArmouryChest }
+
+// A key combination. KeyCode 0 means none is set.
+[Serializable]
+public sealed class Hotkey
+{
+    public int KeyCode { get; set; }
+    public bool Ctrl { get; set; }
+    public bool Shift { get; set; }
+    public bool Alt { get; set; }
+
+    public bool IsBound => KeyCode != 0;
+}
 
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
@@ -20,6 +33,17 @@ public sealed class Configuration : IPluginConfiguration
     // The look of the plugin's windows. Off returns them to Dalamud's own styling.
     public bool UseTheme { get; set; } = true;
     public UI.AccentChoice Accent { get; set; } = UI.AccentChoice.MoogleViolet;
+
+    // The limits the batches keep to. They are read through Limits, which holds each one
+    // inside its safe range whatever this file says.
+    public int FreeBagSlots { get; set; } = Limits.DefaultFreeBagSlots;
+    public int FreeArmourySlots { get; set; } = Limits.DefaultFreeArmourySlots;
+    public int PrismReserve { get; set; }
+    public int PaceMinMilliseconds { get; set; } = Limits.DefaultPaceMinMilliseconds;
+    public int PaceMaxMilliseconds { get; set; } = Limits.DefaultPaceMaxMilliseconds;
+
+    // Halts a run from the keyboard; not set by default.
+    public Hotkey StopHotkey { get; set; } = new();
 
     // Last seen destination of gear taken out of the dresser; Unknown counts as the bags.
     public RestoreArrival RestoresArriveIn { get; set; } = RestoreArrival.Unknown;

@@ -26,10 +26,16 @@ public sealed class Plugin : IDalamudPlugin
     private const string MainCommand = "/arr";
 
     // A batch that fills the inventory stops while this many slots are still free.
-    public const int FreeSlotReserve = 5;
+    public int FreeSlotReserve => Limits.FreeBagSlots(Config.FreeBagSlots);
 
     // The same for each Armoury Chest section, when that is where dresser gear arrives.
-    public const int ArmouryFreeSlotReserve = 2;
+    public int ArmouryFreeSlotReserve => Limits.FreeArmourySlots(Config.FreeArmourySlots);
+
+    // How many glamour prisms the set batch leaves alone.
+    public int PrismReserve => Limits.PrismReserve(Config.PrismReserve);
+
+    // The keyboard: the stop hotkey, and the capture of a new one for the settings window.
+    public StopHotkeyWatcher Input { get; }
 
     public Configuration Config { get; }
     public WindowSystem Windows { get; } = new("ARealmReorganizedPlus");
@@ -72,7 +78,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Config = Service.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Theme.Use(Config);
-        DresserActions = new DresserActions(Config, FreeSlotReserve, ArmouryFreeSlotReserve);
+        DresserActions = new DresserActions(Config);
 
         Eligibility = new ArmoireEligibility();
         Service.Log.Information("Loaded {Count} armoire-eligible items.", Eligibility.Count);
@@ -82,7 +88,10 @@ public sealed class Plugin : IDalamudPlugin
         Highlighter = new InventoryHighlighter(pi);
         DresserActions.CopyReport = DescribeOtherCopies;
 
-        Pacing = new ActionPacer(Halt, ActionPacer.HumanSpeed());
+        Pacing = new ActionPacer(
+            Halt, Limits.PaceSource(() => Limits.Pace(Config.PaceMinMilliseconds, Config.PaceMaxMilliseconds)));
+        Input = new StopHotkeyWatcher(Service.Framework, Service.KeyState, () => Config.StopHotkey);
+        Input.StopPressed += OnStopHotkey;
         Runner = new TaskRunner(Halt);
         Probe = new GameProbe(this);
         ArmoireActions = new ArmoireActions(this);
@@ -115,6 +124,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         Service.Framework.Update -= OnFrameworkUpdate;
         Service.ChatGui.ChatMessage -= OnChatMessage;
+        Input.StopPressed -= OnStopHotkey;
+        Input.Dispose();
         Runner.Stop("Plugin unloaded");
         Probe.Dispose();
         Runner.Changed -= OnRunChanged;
@@ -272,6 +283,8 @@ public sealed class Plugin : IDalamudPlugin
 
     // Halts at once, whether or not anything is running, and stays halted until Resume.
     public void EmergencyStop(string reason) => Halt.Halt(reason);
+
+    private void OnStopHotkey() => EmergencyStop("Stop hotkey");
 
     public void Resume()
     {
@@ -512,7 +525,7 @@ public sealed class Plugin : IDalamudPlugin
             Check = () => CheckSetRegroup(pieces, dyed),
             Start = () =>
             {
-                var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog);
+                var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog, prismReserve: PrismReserve);
                 return StartRun("Sets into outfits", batch.Build(picks));
             },
         };
@@ -538,9 +551,14 @@ public sealed class Plugin : IDalamudPlugin
             return new(Caution: caution, Blocker: "Open the Glamour Dresser first. It must stay open during the batch.");
 
         var prisms = SetActions.GlamourPrisms();
-        var info = $"Glamour prisms: you have {prisms}, and the ticked sets need {pieces}.";
-        if (prisms == 0) return new(info, caution, "You have no glamour prisms in your inventory.");
-        if (prisms < pieces) info += " The batch ends when the prisms run out.";
+        var reserve = PrismReserve;
+        var info = $"Glamour prisms: you have {prisms}, and the ticked sets need {pieces}." +
+                   (reserve == 0 ? "" : $" The batch keeps {reserve}.");
+        if (prisms <= reserve)
+            return new(info, caution, reserve == 0
+                ? "You have no glamour prisms in your inventory."
+                : $"You have {prisms} glamour prisms, and the batch keeps {reserve}.");
+        if (prisms - reserve < pieces) info += " The batch ends when it gets down to that.";
         return new(info, caution);
     }
 
