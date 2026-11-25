@@ -447,7 +447,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     {
         ImGui.TextWrapped(
             $"{waiting} {(waiting == 1 ? "item is" : "items are")} in your bags, ready for the armoire. " +
-            "Close the Glamour Dresser, open the armoire and select \"Store an item.\"" +
+            (plugin.OpensWindows
+                ? "Stand near the armoire. The plugin opens it."
+                : "Close the Glamour Dresser, open the armoire and select \"Store an item.\"") +
             (left == 0 ? "" : $" {left} more {(left == 1 ? "is" : "are")} left in the dresser for the next cycle."));
         ImGui.Spacing();
 
@@ -470,7 +472,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         ImGui.TextWrapped(
             $"{left} {(left == 1 ? "item is" : "items are")} left in the dresser. " +
-            "Close the armoire and open the Glamour Dresser.");
+            (plugin.OpensWindows
+                ? "Stand near the Glamour Dresser. The plugin opens it."
+                : "Close the armoire and open the Glamour Dresser."));
         ImGui.Spacing();
 
         var blocker = plugin.NextCycleBlocker ?? (fit == 0 ? "There is no room in your bags for the next item." : null);

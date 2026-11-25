@@ -60,6 +60,7 @@ public sealed class Plugin : IDalamudPlugin
     internal SetActions SetActions { get; }
     internal MateriaActions MateriaActions { get; }
     internal DiscardActions DiscardActions { get; }
+    internal RoomActions RoomActions { get; } = new();
     internal FittingRoom FittingRoom { get; } = new();
     internal GameProbe Probe { get; }
 
@@ -72,6 +73,16 @@ public sealed class Plugin : IDalamudPlugin
     // The approved list behind a dresser-to-armoire move, kept across its cycles.
     public TransferPlan? TransferPlan { get; private set; }
     private readonly HashSet<uint> pendingArmoire = new();
+
+    // With the dresser and the armoire opened by the plugin, a dresser-to-armoire move
+    // goes from one stage to the next by itself. This is the stage that is due, started
+    // on the next frame, and whether the run that is going is the plan's armoire stage.
+    private enum PlanStage { None, Dresser, Armoire }
+    private PlanStage nextStage;
+    private bool armoireStageRunning;
+
+    // What the runner calls a run that reached its last step.
+    private const string CompleteStatus = "Complete";
 
     public Plugin(IDalamudPluginInterface pi)
     {
@@ -316,6 +327,40 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
+    // ---------------------------------------------------------------- the room's windows
+
+    // The batches open and close the Glamour Dresser and the armoire themselves.
+    public bool OpensWindows => Config.OpenWindowsAutomatically;
+
+    // A batch that works at the open Glamour Dresser, with the opening before it and the
+    // closing after it when the plugin does those.
+    private IReadOnlyList<RunStep> AtDresser(IReadOnlyList<RunStep> steps)
+    {
+        if (!OpensWindows) return steps;
+        var room = new RoomSteps(RoomActions, Pacing, ActionLog);
+        return [.. room.OpenDresser(), .. steps, .. room.Close()];
+    }
+
+    // The same for a batch that works in the armoire's store window.
+    private IReadOnlyList<RunStep> AtArmoire(IReadOnlyList<RunStep> steps)
+    {
+        if (!OpensWindows) return steps;
+        var room = new RoomSteps(RoomActions, Pacing, ActionLog);
+        return [.. room.OpenArmoireStore(), .. steps, .. room.Close()];
+    }
+
+    // Why a batch at the dresser cannot start, or null. An open dresser is always enough;
+    // a closed one is too when the plugin can open it from where the character stands.
+    private string? DresserBlocker(string whenClosed) =>
+        DresserActions.IsDresserOpen ? null
+        : OpensWindows ? RoomSteps.ReachBlocker(RoomActions, RoomObject.Dresser)
+        : whenClosed;
+
+    private string? ArmoireBlocker(string whenClosed) =>
+        ArmoireActions.IsStoreWindowOpen ? null
+        : OpensWindows ? RoomSteps.ReachBlocker(RoomActions, RoomObject.Armoire)
+        : whenClosed;
+
     // ---------------------------------------------------------------- batches
 
     // What the preview window shows, and starts, for taking duplicates out of the dresser.
@@ -330,7 +375,7 @@ public sealed class Plugin : IDalamudPlugin
         Start = () =>
         {
             var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
-            return StartRun("Duplicates out of dresser", batch.Build(picks));
+            return StartRun("Duplicates out of dresser", AtDresser(batch.Build(picks)));
         },
     };
 
@@ -338,8 +383,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (Halt.IsHalted) return new(Blocker: "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(Blocker: "Another run is active.");
-        if (!DresserActions.IsDresserOpen)
-            return new(Blocker: "Open the Glamour Dresser first. It must stay open during the batch.");
+        if (DresserBlocker("Open the Glamour Dresser first. It must stay open during the batch.") is { } closed)
+            return new(Blocker: closed);
 
         (int Fit, string Where) room;
         try
@@ -361,10 +406,14 @@ public sealed class Plugin : IDalamudPlugin
     // armoire. The armoire half is started from the main window once the player is there.
     public BatchPreview PreviewDresserToArmoire(IReadOnlyList<RestoreCandidate> picks) => new()
     {
-        Title = "dresser to the armoire, stage 1 of 2",
+        Title = OpensWindows ? "dresser to the armoire" : "dresser to the armoire, stage 1 of 2",
         Summary = $"{Moves(picks.Count)} from the Glamour Dresser to your inventory. " +
-                  "Then you open the armoire, and the plugin stores them there. If they do not all fit in one go, " +
-                  "the main window leads you through further cycles for the rest. Nothing is discarded.",
+                  (OpensWindows
+                      ? "Then the plugin closes the dresser, opens the armoire and stores them there. If they do not all " +
+                        "fit in one go, it goes back to the dresser for the rest, cycle after cycle, with no further " +
+                        "approval. Stay where both are in reach. Nothing is discarded."
+                      : "Then you open the armoire, and the plugin stores them there. If they do not all fit in one go, " +
+                        "the main window leads you through further cycles for the rest. Nothing is discarded."),
         Rows = picks
             .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed))
             .ToList(),
@@ -372,7 +421,7 @@ public sealed class Plugin : IDalamudPlugin
         Start = () =>
         {
             var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
-            if (!StartRun("Dresser to armoire, stage 1", batch.Build(picks))) return false;
+            if (!StartRun("Dresser to armoire, stage 1", AtDresser(batch.Build(picks)))) return false;
             dresserStage = batch;
             TransferPlan = new TransferPlan(picks);
             return true;
@@ -386,8 +435,7 @@ public sealed class Plugin : IDalamudPlugin
     public string? ArmoireStageBlocker =>
         Halt.IsHalted ? "Halted. Clear the halt with Resume first."
         : Runner.Running ? "A run is active."
-        : !ArmoireActions.IsStoreWindowOpen ? "Open the armoire and select \"Store an item.\" first."
-        : null;
+        : ArmoireBlocker("Open the armoire and select \"Store an item.\" first.");
 
     public bool StartArmoireStage()
     {
@@ -402,15 +450,16 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         var batch = new ArmoireStoreBatch(ArmoireActions, Pacing, ActionLog);
-        return StartRun("Dresser to armoire, stage 2", batch.Build(picks));
+        if (!StartRun("Dresser to armoire, stage 2", AtArmoire(batch.Build(picks)))) return false;
+        armoireStageRunning = true;
+        return true;
     }
 
     // Why the next dresser run of the plan cannot start right now, or null when it can.
     public string? NextCycleBlocker =>
         Halt.IsHalted ? "Halted. Clear the halt with Resume first."
         : Runner.Running ? "A run is active."
-        : !DresserActions.IsDresserOpen ? "Close the armoire and open the Glamour Dresser first."
-        : null;
+        : DresserBlocker("Close the armoire and open the Glamour Dresser first.");
 
     // How many of the copies still in the dresser the next run could take out now.
     public int NextCycleFit()
@@ -432,7 +481,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (TransferPlan is not { } plan || plan.Remaining.Count == 0) return false;
         var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
-        if (!StartRun($"Dresser to armoire, stage 1 (cycle {plan.Cycle + 1})", batch.Build(plan.Remaining))) return false;
+        if (!StartRun($"Dresser to armoire, stage 1 (cycle {plan.Cycle + 1})", AtDresser(batch.Build(plan.Remaining)))) return false;
         dresserStage = batch;
         plan.NextCycleStarted();
         return true;
@@ -450,6 +499,43 @@ public sealed class Plugin : IDalamudPlugin
             ActionLog.Record("Run", "Cancelled", $"Armoire stage cancelled; {pendingArmoire.Count} items stay in your bags.");
         TransferPlan = null;
         pendingArmoire.Clear();
+        nextStage = PlanStage.None;
+    }
+
+    // Decides, when a run of the plan has ended, whether the next stage starts by itself.
+    // It does only when the plugin opens the windows, the run reached its end without a
+    // halt, and it got somewhere: a dresser stage that took items out leads to the
+    // armoire, and an armoire stage that stored all of them leads back to the dresser for
+    // what is left. A stage that moved nothing ends the chain, so it cannot go in circles;
+    // the guide in the main window then has the buttons.
+    private void PlanNextStage(string status, bool endedDresserStage, bool endedArmoireStage)
+    {
+        nextStage = PlanStage.None;
+        if (!OpensWindows || status != CompleteStatus || Halt.IsHalted) return;
+
+        if (endedDresserStage && pendingArmoire.Count > 0) nextStage = PlanStage.Armoire;
+        else if (endedArmoireStage && pendingArmoire.Count == 0 && TransferPlan is { Remaining.Count: > 0 })
+            nextStage = PlanStage.Dresser;
+    }
+
+    // Starts the stage that is due. Called every frame; it acts once.
+    private void ContinuePlan()
+    {
+        if (nextStage == PlanStage.None || Runner.Running) return;
+        var stage = nextStage;
+        nextStage = PlanStage.None;
+
+        var blocker = stage == PlanStage.Armoire ? ArmoireStageBlocker
+            : NextCycleBlocker ?? (NextCycleFit() == 0 ? "There is no room in your bags for the next item." : null);
+        if (blocker != null)
+        {
+            ActionLog.Record("Run", "Plan paused", blocker);
+            Service.ChatGui.Print($"Dresser to armoire paused: {blocker}", Name, null);
+            return;
+        }
+
+        if (stage == PlanStage.Armoire) StartArmoireStage();
+        else StartNextCycle();
     }
 
     // Called when any run ends. A dresser stage hands over what it took out, even when it
@@ -494,7 +580,7 @@ public sealed class Plugin : IDalamudPlugin
             Start = () =>
             {
                 var batch = new ArmoireStoreBatch(ArmoireActions, Pacing, ActionLog);
-                return StartRun("Bags to armoire", batch.Build(picks));
+                return StartRun("Bags to armoire", AtArmoire(batch.Build(picks)));
             },
         };
     }
@@ -506,9 +592,8 @@ public sealed class Plugin : IDalamudPlugin
               "The armoire removes it, and it cannot be recovered.";
         if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
-        if (!ArmoireActions.IsStoreWindowOpen)
-            return new(Caution: caution,
-                Blocker: "Open the armoire and choose \"Store an item.\" first. That window must stay open during the batch.");
+        if (ArmoireBlocker("Open the armoire and choose \"Store an item.\" first. That window must stay open during the batch.") is { } closed)
+            return new(Caution: caution, Blocker: closed);
         return new(Caution: caution);
     }
 
@@ -528,7 +613,7 @@ public sealed class Plugin : IDalamudPlugin
             Start = () =>
             {
                 var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog, prismReserve: PrismReserve);
-                return StartRun("Sets into outfits", batch.Build(picks));
+                return StartRun("Sets into outfits", AtDresser(batch.Build(picks)));
             },
         };
     }
@@ -549,8 +634,8 @@ public sealed class Plugin : IDalamudPlugin
                       (dyed == 0 ? "" : $" {dyed} dyed {(dyed == 1 ? "piece loses" : "pieces lose")} the dye.");
         if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
-        if (!DresserActions.IsDresserOpen)
-            return new(Caution: caution, Blocker: "Open the Glamour Dresser first. It must stay open during the batch.");
+        if (DresserBlocker("Open the Glamour Dresser first. It must stay open during the batch.") is { } closed)
+            return new(Caution: caution, Blocker: closed);
 
         var prisms = SetActions.GlamourPrisms();
         var reserve = PrismReserve;
@@ -673,7 +758,11 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (Runner.Running) return;
         ActionLog.Record("Run", "Ended", status);
+        var endedDresserStage = dresserStage != null;
+        var endedArmoireStage = armoireStageRunning;
+        armoireStageRunning = false;
         UpdatePendingArmoire();
+        PlanNextStage(status, endedDresserStage, endedArmoireStage);
 
         // Whatever the run moved, the lists on screen were drawn before it.
         MainWindow.RequestScan();
@@ -695,6 +784,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OnFrameworkUpdate(IFramework _)
     {
         WatchForInterruptions();
+        ContinuePlan();
         Runner.Tick();
         Probe.Tick();
         FittingRoom.Tick();

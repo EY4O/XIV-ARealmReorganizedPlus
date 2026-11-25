@@ -42,6 +42,10 @@ public sealed class Configuration : IPluginConfiguration
     public int PaceMinMilliseconds { get; set; } = Limits.DefaultPaceMinMilliseconds;
     public int PaceMaxMilliseconds { get; set; } = Limits.DefaultPaceMaxMilliseconds;
 
+    // A batch opens the Glamour Dresser or the armoire by itself, and closes it after.
+    // Off, the player opens them, as before.
+    public bool OpenWindowsAutomatically { get; set; } = true;
+
     // Halts a run from the keyboard; not set by default.
     public Hotkey StopHotkey { get; set; } = new();
 

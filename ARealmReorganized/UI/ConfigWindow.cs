@@ -37,6 +37,7 @@ public sealed class ConfigWindow : ThemedWindow
     {
         var changed = DrawLimits();
         changed |= DrawPace();
+        changed |= DrawRoom();
         DrawStopHotkey();
         changed |= DrawInterface();
         if (changed) plugin.Config.Save();
@@ -92,6 +93,28 @@ public sealed class ConfigWindow : ThemedWindow
             "The longest a move waits. A wider range makes the rhythm less even.",
             () => SecondsField("##paceMax", max, min, Limits.SlowestPaceMilliseconds, v => c.PaceMaxMilliseconds = v));
         return changed;
+    }
+
+    private bool DrawRoom()
+    {
+        var c = plugin.Config;
+
+        Theme.Section("Inn room");
+        using var locked = ImRaii.Disabled(plugin.Runner.Running);
+        using var grid = Grid("##roomGrid");
+        if (!grid.Success) return false;
+
+        return Row("Open the dresser and the armoire",
+            "A batch opens the Glamour Dresser or the armoire by itself and closes it when it is done, and a dresser " +
+            "to armoire move goes through all its cycles after one approval. Your character does not move: stand " +
+            "where the two are in reach. This is for an inn room. Off, you open them yourself.",
+            () =>
+            {
+                var on = c.OpenWindowsAutomatically;
+                if (!ImGui.Checkbox("##openWindows", ref on)) return false;
+                c.OpenWindowsAutomatically = on;
+                return true;
+            });
     }
 
     private void DrawStopHotkey()

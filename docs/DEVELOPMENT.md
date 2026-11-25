@@ -13,7 +13,7 @@ ARealmReorganized.Tests/           unit tests
 docs/                              this file, README images
 ```
 
-`Engine` and `Batches` never touch the game. Each batch talks to it through a small interface (`IDresserActions`, `IArmoireActions`, `ISetActions`, `IMateriaActions`, `IDiscardActions`), which the tests replace with a fake that behaves like the recorded game.
+`Engine` and `Batches` never touch the game. Each batch talks to it through a small interface (`IDresserActions`, `IArmoireActions`, `ISetActions`, `IMateriaActions`, `IDiscardActions`, `IRoomActions`), which the tests replace with a fake that behaves like the recorded game.
 
 ## Run it locally
 
@@ -42,6 +42,7 @@ dotnet test ARealmReorganized.sln
 | `DresserToArmoirePlanTests` | Which dresser copies go to the armoire; what stage 1 hands to stage 2 |
 | `TransferPlanTests` | The approved list behind a dresser-to-armoire move across its cycles: what is left, taken out, kept by the game |
 | `SetRegroupTests` | Which sets become outfits and from which pieces; the outfit sequence, prisms and halts |
+| `RoomStepsTests` | Opening and closing the Glamour Dresser and the armoire: one click each, the other window closed first, reach, and halts |
 | `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
@@ -50,9 +51,9 @@ The tests cannot start the game. Anything that touches it needs a manual check i
 
 ## The probe
 
-`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, and which dresser functions the game calls. It sends nothing to the game. The file is saved in a `probe` folder next to the plugin DLL.
+`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, which dresser functions the game calls, which objects stand near the character, which one is interacted with, and how the character's condition flags change. It sends nothing to the game. The file is saved in a `probe` folder next to the plugin DLL.
 
-Use it when a game patch changes a window and a batch starts to halt: do the action once by hand while recording, then compare the recording with what `Automation/Game` sends. The armoire's location and store messages, the outfit function's arguments and the materia path were all read off such recordings.
+Use it when a game patch changes a window and a batch starts to halt: do the action once by hand while recording, then compare the recording with what `Automation/Game` sends. The armoire's location and store messages, the outfit function's arguments, the materia path and the way the dresser and the armoire open and close were all read off such recordings.
 
 `/arr test` starts a dry run of eight steps that only waits and logs, to watch the pacing, the status and **STOP**.
 

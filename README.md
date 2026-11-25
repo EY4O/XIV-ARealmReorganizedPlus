@@ -22,6 +22,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - ♻️ **Duplicates out** — takes spare dresser copies out to your inventory, and keeps dyed copies by default.
 - 🗑️ **Spare copies discarded** — discards a carried copy of an item the armoire already holds, and keeps anything the Grand Company would take or a gear set uses.
 - 💎 **Materia retrieval** — tries to take the materia out of an item before the armoire strips it.
+- 🚪 **Opens the room's furniture for you** — in an inn room a batch opens the Glamour Dresser or the armoire itself and closes it after, and a dresser to armoire move runs through all its cycles on one approval.
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
 - 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
 - 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
@@ -49,8 +50,8 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 1. Type `/arr`. Open the Glamour Dresser and the Armoire once each, so the plugin can read what they hold.
 2. Click **Scan**. Each tab now lists what it can do, with a tick beside every item.
 3. Pick a tab, for example **Dresser → Armoire**, and adjust the ticks. **Check all**, **Uncheck all** and **Defaults** work on the whole list.
-4. Click **Preview batch**, read the list and the warnings, then click **Start**. Keep the game window it names open.
-5. For **Dresser → Armoire**, a guide appears under the status bar when the items are in your bags. Open the armoire, choose *Store an item.*, and click **Store N items**. If more are left, go back to the dresser and click **Take out the next N items**.
+4. In an inn room, stand between the Glamour Dresser and the armoire, within reach of both. Click **Preview batch**, read the list and the warnings, then click **Start**. The plugin opens the window it needs and closes it when the batch is done.
+5. **Dresser → Armoire** then runs by itself: dresser, armoire, and back to the dresser for the rest, until the list is done. If it pauses, a guide under the status bar says why and has the button for the next step.
 6. To stop at any time, click the red **STOP** button or type `/arr stop`. Nothing moves again until you click **Resume**.
 
 ---
@@ -71,6 +72,20 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 </details>
 
 <details>
+<summary><b>🚪 Opening the dresser and the armoire</b></summary>
+
+With **Settings → Inn room → Open the dresser and the armoire** on, which is the default, a batch does what you would do before and after it: it clicks the Glamour Dresser, or clicks the armoire and chooses *Store an item.*, waits for the window, and closes it again at the end.
+
+- **Your character does not move.** Stand where both are within 3 yalms. A preview will not start, and a run halts, when the one it needs is out of reach.
+- Only one of the two can be open, so the batch closes the other one first.
+- At the end it closes what it opened. A window you opened yourself is left as it is.
+- It is built for an inn room. In a house or an apartment the dresser and the armoire are furnishings, which the game opens another way, so open them yourself there.
+- The armoire's menu entry is found by its English text, so this needs the English game client.
+
+Off, nothing is opened for you, and the batches wait for the window as before.
+</details>
+
+<details>
 <summary><b>🗄️ Dresser → Armoire, in two stages</b></summary>
 
 The game never shows the dresser and the armoire together, so the move is two runs with a walk between them.
@@ -79,6 +94,7 @@ The game never shows the dresser and the armoire together, so the move is two ru
 - The main window then shows a guide with the number of items waiting. Its **Store N items** button unlocks when the armoire's *Store an item.* window is open.
 - **Stage 2** stores exactly those items. If stage 1 was stopped part way, stage 2 covers what did come out.
 - When items are still left in the dresser, the guide offers **Take out the next N items** for the next cycle, with no new preview: the list was approved once, at the start. A progress bar shows how much of it is in the armoire, and **End plan** stops it where it is.
+- When the plugin opens the windows itself, each stage starts the next one, with no click. It goes on only while it gets somewhere: a stage that moves nothing, a halt or **STOP** ends the chain, and the guide's buttons take over.
 
 One copy per item is offered, an undyed one when there is one. Pieces inside an outfit are listed and left alone, since the outfit already takes a single slot. Items used in a glamour plate are ticked and say so.
 </details>

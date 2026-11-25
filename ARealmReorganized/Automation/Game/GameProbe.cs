@@ -2,18 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Numerics;
 using System.Text;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.NativeWrapper;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace ARealmReorganized.Automation.Game;
 
 // A recorder, not an actor: while it runs it writes down which game windows open, what
-// they hold, what each click sends, and which dresser functions the game calls, so the
+// they hold, what each click sends, which dresser functions the game calls, which objects
+// stand near the character and which one is interacted with, so the
 // game's own way of doing something can be read off doing it once by hand. It changes
 // nothing in the game. The hooks it places pass every call straight through, and exist
 // only between start and stop.
@@ -22,6 +28,9 @@ internal sealed unsafe class GameProbe : IDisposable
     private const int MaxLines = 6000;
     private const uint GlamourPrismItemId = 21800;
     private static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(5);
+
+    // How far around the character objects are listed, in yalms.
+    private const float NearbyRange = 15f;
 
     // Windows whose contents are worth writing out in full. Everything else is only named.
     private static readonly string[] DetailedAddons =
@@ -48,6 +57,7 @@ internal sealed unsafe class GameProbe : IDisposable
     private Hook<MirageManager.Delegates.StoreExistingOutfit>? existingOutfitHook;
     private Hook<MirageManager.Delegates.RestorePrismBoxItem>? restoreHook;
     private Hook<MirageManager.Delegates.RestorePrismBoxSetItem>? restoreSetHook;
+    private Hook<TargetSystem.Delegates.InteractWithObject>? interactHook;
 
     // What the dresser and the bags held when the recording began, to show what moved.
     private (uint ItemId, byte Stain0, byte Stain1)[] dresserAtStart = [];
@@ -97,6 +107,10 @@ internal sealed unsafe class GameProbe : IDisposable
         dresserAtStart = ReadDresser();
         bagsAtStart = ReadBags();
         Write($"glamour prisms carried at start: {CountCarried(bagsAtStart, GlamourPrismItemId)}");
+        WriteSection("objects near the character at start");
+        DumpNearbyObjects();
+        WriteSection("conditions set at start");
+        DumpConditions();
         WriteSection("events");
 
         Service.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, OnSetup);
@@ -114,6 +128,9 @@ internal sealed unsafe class GameProbe : IDisposable
             (nint)MirageManager.MemberFunctionPointers.RestorePrismBoxItem, RestoreDetour)));
         Watch("RestorePrismBoxSetItem", () => Keep(restoreSetHook = Service.Interop.HookFromAddress<MirageManager.Delegates.RestorePrismBoxSetItem>(
             (nint)MirageManager.MemberFunctionPointers.RestorePrismBoxSetItem, RestoreSetDetour)));
+        Watch("InteractWithObject", () => Keep(interactHook = Service.Interop.HookFromAddress<TargetSystem.Delegates.InteractWithObject>(
+            (nint)TargetSystem.MemberFunctionPointers.InteractWithObject, InteractDetour)));
+        Service.Condition.ConditionChange += OnConditionChange;
 
         Service.ChatGui.Print(
             "Probe recording. Do the action once by hand, then type /arr probe again.", Plugin.Name, null);
@@ -150,7 +167,11 @@ internal sealed unsafe class GameProbe : IDisposable
         existingOutfitHook = null;
         restoreHook = null;
         restoreSetHook = null;
+        interactHook = null;
+        Service.Condition.ConditionChange -= OnConditionChange;
 
+        WriteSection("objects near the character at stop");
+        DumpNearbyObjects();
         WriteSection("armoire-eligible items carried at stop");
         DumpEligibleItems();
         WriteSection("dresser slots that changed");
@@ -262,6 +283,66 @@ internal sealed unsafe class GameProbe : IDisposable
         var result = restoreSetHook!.Original(manager, itemIndex, restoreBits);
         Guarded(() => Write($"game    RestorePrismBoxSetItem dresserSlot={itemIndex} bits={bits} sent={result}"));
         return result;
+    }
+
+    // What the game is asked to interact with, where it stands, and what the game answered.
+    private ulong InteractDetour(TargetSystem* system, GameObject* target, bool checkLineOfSight)
+    {
+        Guarded(() => Write(
+            $"game    InteractWithObject {DescribeObject(target)} lineOfSight={checkLineOfSight}"));
+        var result = interactHook!.Original(system, target, checkLineOfSight);
+        Guarded(() => Write($"game    InteractWithObject returned {result}"));
+        return result;
+    }
+
+    private void OnConditionChange(ConditionFlag flag, bool value) =>
+        Guarded(() => Write($"condition {flag}({(int)flag}) = {value}"));
+
+    private static string DescribeObject(GameObject* target)
+    {
+        if (target == null) return "none";
+        var position = (Vector3)target->Position;
+        var player = Service.ObjectTable.LocalPlayer;
+        var distance = player == null ? "unknown" : Vector3.Distance(player.Position, position).ToString("F2");
+        return $"kind={target->ObjectKind} baseId={target->BaseId} \"{Clean(target->NameString)}\" " +
+               $"position=({position.X:F2}, {position.Y:F2}, {position.Z:F2}) distance={distance} hitbox={target->HitboxRadius:F2}";
+    }
+
+    // Every object close to the character, nearest first: what it is, where it stands and
+    // how far away. This is how the dresser and the armoire are told apart from the rest.
+    private void DumpNearbyObjects()
+    {
+        var player = Service.ObjectTable.LocalPlayer;
+        if (player == null)
+        {
+            Write("the character is not available");
+            return;
+        }
+
+        Write($"character position=({player.Position.X:F2}, {player.Position.Y:F2}, {player.Position.Z:F2}) " +
+              $"territory={Service.ClientState.TerritoryType}");
+        var near = Service.ObjectTable
+            .Where(o => o.Address != player.Address && Vector3.Distance(player.Position, o.Position) <= NearbyRange)
+            .OrderBy(o => Vector3.Distance(player.Position, o.Position))
+            .Take(60)
+            .ToList();
+        foreach (var o in near)
+        {
+            Write($"kind={o.ObjectKind} baseId={o.BaseId} \"{Clean(o.Name.TextValue)}\" targetable={o.IsTargetable} " +
+                  $"position=({o.Position.X:F2}, {o.Position.Y:F2}, {o.Position.Z:F2}) " +
+                  $"distance={Vector3.Distance(player.Position, o.Position):F2} hitbox={o.HitboxRadius:F2}");
+        }
+        Write($"objects within {NearbyRange:F0} yalms: {near.Count}");
+    }
+
+    private void DumpConditions()
+    {
+        var set = new List<string>();
+        foreach (var flag in Enum.GetValues<ConditionFlag>())
+        {
+            if (flag != ConditionFlag.None && Service.Condition[flag]) set.Add($"{flag}({(int)flag})");
+        }
+        Write(set.Count == 0 ? "none" : string.Join(", ", set));
     }
 
     // The eleven outfit slots in sheet order: where the game was told each piece is.
