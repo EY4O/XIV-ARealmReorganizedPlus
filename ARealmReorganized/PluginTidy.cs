@@ -22,67 +22,90 @@ public sealed partial class Plugin
     // The current stage has a run going, or had one that has just ended.
     private bool tidyStageStarted;
 
-    // What the preview window shows, and starts, for the whole plan. The lists are what
-    // the last scan saw; the later stages scan again and may find more.
-    public BatchPreview PreviewTidy()
+    // What the preview window shows, and starts, for "Tidy all".
+    public BatchPreview PreviewTidy() => PreviewPlan(
+        new TidyPlan(),
+        "Six stages run one after the other, each from a new scan: dresser to armoire, retrieve materia, " +
+        "bags to armoire, duplicates out, discard copies, sets into outfits. Each stage takes every item " +
+        "in its list, but a gear set's items stay, and one copy of each duplicate stays in the dresser. " +
+        "The plugin opens and closes the dresser and the armoire. Nothing is discarded without a second " +
+        "approval.");
+
+    // The same for the collection's button: the armoire stages only, and only for the
+    // pieces of the listed outfits that are owned but not in the armoire yet.
+    public BatchPreview PreviewStoreOwned(IReadOnlySet<uint> pieces)
+    {
+        // The lists come from a scan, and the collection may be open with none made yet.
+        if (!Runner.Running && Tidy == null) MainWindow.ScanNow();
+        return PreviewPlan(
+            new TidyPlan("Store owned pieces", TidyPlan.IntoArmoire, pieces),
+            "Three stages run one after the other, each from a new scan: dresser to armoire, retrieve materia, " +
+            "bags to armoire. They take the pieces of the collection's outfits that you own outside the armoire. " +
+            "An outfit in the dresser is taken apart for its pieces. A gear set's items stay, and so do pieces on a " +
+            "retainer or in the saddlebag. The plugin opens and closes the dresser and the armoire. Nothing is " +
+            "discarded.");
+    }
+
+    // The lists are what the last scan saw; the later stages scan again and may find more.
+    private BatchPreview PreviewPlan(TidyPlan plan, string summary)
     {
         var rows = new List<PreviewRow>();
         var total = 0;
         var number = 0;
 
-        void Stage(TidyStage stage, IReadOnlyList<PreviewRow> items, string note)
+        void Stage(TidyStage stage, Func<IReadOnlyList<PreviewRow>> items, string note)
         {
+            if (!plan.Stages.Contains(stage)) return;
+            var list = items();
             number++;
-            total += items.Count;
-            rows.Add(new PreviewRow($"{number}. {TidyPlan.Name(stage)}: {items.Count} now", note, false));
-            rows.AddRange(items.Select(item => item with { Name = "      " + item.Name }));
+            total += list.Count;
+            rows.Add(new PreviewRow($"{number}. {TidyPlan.StageName(stage)}: {list.Count} now", note, false));
+            rows.AddRange(list.Select(item => item with { Name = "      " + item.Name }));
         }
 
         Stage(TidyStage.DresserToArmoire,
-            TidyPlan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OutfitCandidates)
+            () => plan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OutfitCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed)).ToList(),
             "Loose pieces, and every outfit the armoire can replace, taken apart.");
         Stage(TidyStage.RetrieveMateria,
-            TidyPlan.MateriaPicks(MainWindow.StoreCandidates)
+            () => plan.MateriaPicks(MainWindow.StoreCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), $"{p.Item.MateriaCount} materia", true)).ToList(),
             "Before the armoire strips it.");
         Stage(TidyStage.BagsToArmoire,
-            TidyPlan.StorePicks(MainWindow.StoreCandidates)
+            () => plan.StorePicks(MainWindow.StoreCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, !p.Item.IsSafe)).ToList(),
             "Also what the stages before it bring.");
         Stage(TidyStage.DuplicatesOut,
-            TidyPlan.DuplicatePicks(MainWindow.RestoreCandidates)
+            () => plan.DuplicatePicks(MainWindow.RestoreCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, false)).ToList(),
             "One copy of each item stays in the dresser.");
         Stage(TidyStage.Discard,
-            TidyPlan.DiscardPicks(MainWindow.DiscardCandidates)
+            () => plan.DiscardPicks(MainWindow.DiscardCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, p.Note.Length > 0)).ToList(),
             "The plan stops here and shows the list of that moment for your approval.");
         Stage(TidyStage.SetsIntoOutfits,
-            TidyPlan.SetPicks(MainWindow.SetCandidates)
+            () => plan.SetPicks(MainWindow.SetCandidates)
                 .Select(p => new PreviewRow(p.Name, DescribeSet(p), p.DyedPieces > 0)).ToList(),
             "From what is still loose in the dresser by then.");
 
         return new BatchPreview
         {
-            Title = "tidy all",
-            Summary = "Six stages run one after the other, each from a new scan: dresser to armoire, retrieve materia, " +
-                      "bags to armoire, duplicates out, discard copies, sets into outfits. Each stage takes every item " +
-                      "in its list, but a gear set's items stay, and one copy of each duplicate stays in the dresser. " +
-                      "The plugin opens and closes the dresser and the armoire. Nothing is discarded without a second " +
-                      "approval.",
+            Title = plan.Name.ToLowerInvariant(),
+            Summary = summary,
             Rows = rows,
-            Check = () => CheckTidy(total),
-            Start = StartTidy,
+            Check = () => CheckTidy(plan, total),
+            Start = () => StartTidy(plan),
         };
     }
 
-    private PreviewState CheckTidy(int total)
+    private PreviewState CheckTidy(TidyPlan plan, int total)
     {
-        const string caution =
-            "Dyed items lose their dye in the armoire and in an outfit. The game can fail a materia retrieval, and a " +
-            "failure destroys that materia. Each piece that goes into an outfit costs one glamour prism. An outfit " +
-            "that the armoire can replace is taken apart.";
+        var caution =
+            "Dyed items lose their dye in the armoire. The game can fail a materia retrieval, and a failure destroys " +
+            "that materia. An outfit that the armoire can replace is taken apart." +
+            (plan.Stages.Contains(TidyStage.SetsIntoOutfits)
+                ? " Each piece that goes into an outfit costs one glamour prism, and an outfit keeps no dye."
+                : "");
 
         string info;
         try
@@ -101,30 +124,30 @@ public sealed partial class Plugin
               ?? RoomSteps.ReachBlocker(RoomActions, RoomObject.Armoire)
               ?? (!RoomActions.IsDresserLoaded || !RoomActions.IsArmoireLoaded
                   ? "Click Scan first. The game has not loaded the dresser or the armoire in this session."
-                  : total == 0 ? "The scan found nothing to tidy."
+                  : total == 0 ? "The scan found nothing that this plan can move."
                   : null);
         return new(info, caution, blocker);
     }
 
-    private bool StartTidy()
+    private bool StartTidy(TidyPlan plan)
     {
         if (Halt.IsHalted || Runner.Running || Tidy != null) return false;
-        Tidy = new TidyPlan();
+        Tidy = plan;
         tidyStageStarted = false;
         TidyAwaitsApproval = false;
         // The summary covers the whole plan, from this line on.
-        summaryStart = ActionLog.Record(TidyAction, "Started", $"{Tidy.Count} stages.");
+        summaryStart = ActionLog.Record(TidyAction, "Started", $"{plan.Count} stages.", plan.Name);
         return true;
     }
 
     // Ends the plan where it is. A run that is going finishes by itself, or stops with STOP.
     public void EndTidy(string? reason)
     {
-        if (Tidy == null) return;
+        if (Tidy is not { } ended) return;
         Tidy = null;
         tidyStageStarted = false;
         ActionLog.Record(TidyAction, reason == null ? "Plan done" : "Plan ended", reason ?? "All stages are behind.");
-        Service.ChatGui.Print(reason == null ? "Tidy all is done." : $"Tidy all ended: {reason}", Name, null);
+        Service.ChatGui.Print(reason == null ? $"{ended.Name} is done." : $"{ended.Name} ended: {reason}", Name, null);
 
         if (!TidyAwaitsApproval) return;
         TidyAwaitsApproval = false;
@@ -175,44 +198,44 @@ public sealed partial class Plugin
     // to do or cannot start, in which case the plan goes on to the next one.
     private bool StartTidyStage(TidyPlan plan, TidyStage stage)
     {
-        var name = TidyPlan.Name(stage);
+        var name = TidyPlan.StageName(stage);
         BatchPreview? preview = null;
         switch (stage)
         {
             case TidyStage.DresserToArmoire:
             {
-                var picks = TidyPlan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OutfitCandidates);
+                var picks = plan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OutfitCandidates);
                 if (picks.Count > 0) preview = PreviewDresserToArmoire(picks);
                 break;
             }
             case TidyStage.RetrieveMateria:
             {
-                var picks = TidyPlan.MateriaPicks(MainWindow.StoreCandidates);
+                var picks = plan.MateriaPicks(MainWindow.StoreCandidates);
                 if (picks.Count > 0) preview = PreviewMateriaRetrieve(picks);
                 break;
             }
             case TidyStage.BagsToArmoire:
             {
-                var picks = TidyPlan.StorePicks(MainWindow.StoreCandidates);
+                var picks = plan.StorePicks(MainWindow.StoreCandidates);
                 if (picks.Count > 0) preview = PreviewArmoireStore(picks);
                 break;
             }
             case TidyStage.DuplicatesOut:
             {
-                var picks = TidyPlan.DuplicatePicks(MainWindow.RestoreCandidates);
+                var picks = plan.DuplicatePicks(MainWindow.RestoreCandidates);
                 if (picks.Count > 0) preview = PreviewDuplicateRestore(picks);
                 break;
             }
             case TidyStage.Discard:
             {
-                var picks = TidyPlan.DiscardPicks(MainWindow.DiscardCandidates);
+                var picks = plan.DiscardPicks(MainWindow.DiscardCandidates);
                 if (picks.Count > 0)
                     preview = PreviewArmoireDiscard(picks, started: OnTidyDiscardApproved, cancelled: OnTidyDiscardDeclined);
                 break;
             }
             default:
             {
-                var picks = TidyPlan.SetPicks(MainWindow.SetCandidates);
+                var picks = plan.SetPicks(MainWindow.SetCandidates);
                 if (picks.Count > 0) preview = PreviewSetRegroup(picks);
                 break;
             }
@@ -237,7 +260,7 @@ public sealed partial class Plugin
             TidyAwaitsApproval = true;
             BatchPreview.Show(preview);
             ActionLog.Record(TidyAction, "Waiting", $"{position} The discard list waits for your approval.", name);
-            Service.ChatGui.Print("Tidy all waits for your approval of the discard list.", Name, null);
+            Service.ChatGui.Print($"{plan.Name} waits for your approval of the discard list.", Name, null);
             return true;
         }
 
@@ -264,7 +287,7 @@ public sealed partial class Plugin
         if (!TidyAwaitsApproval || Tidy is not { } plan) return;
         TidyAwaitsApproval = false;
         ActionLog.Record(TidyAction, "Stage skipped", "The discard list was not approved. Nothing was discarded.",
-            TidyPlan.Name(TidyStage.Discard));
+            TidyPlan.StageName(TidyStage.Discard));
         plan.Advance();
     }
 }

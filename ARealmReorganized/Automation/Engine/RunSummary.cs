@@ -47,9 +47,10 @@ public sealed record RunSummary(
     // entries: the log lines of one run or plan, oldest first.
     public static RunSummary From(IReadOnlyList<LogEntry> entries)
     {
-        var isPlan = entries.Any(e => e.Action == TidyAction && e.Outcome == "Started");
+        // A plan names itself on the line that opens it; a single run on its own.
+        var planStart = entries.FirstOrDefault(e => e.Action == TidyAction && e.Outcome == "Started");
         var firstRun = entries.FirstOrDefault(e => e.Action == RunAction && e.Outcome == "Started");
-        var title = isPlan ? "Tidy all" : firstRun?.Item ?? "Run";
+        var title = planStart != null ? planStart.Item ?? "Tidy all" : firstRun?.Item ?? "Run";
 
         var sections = new List<SummarySection>();
         string? sectionTitle = null;

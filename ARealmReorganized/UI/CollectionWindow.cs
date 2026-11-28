@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using ARealmReorganized.Logic;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Utility;
@@ -11,17 +12,23 @@ using Dalamud.Utility;
 namespace ARealmReorganized.UI;
 
 // Every outfit the armoire can hold in full, with what is collected marked and, for what
-// is not, where the game's data says to get it. It only shows; the batches in the main
-// window do the moving.
+// is not, where the game's data says to get it. The player can mark the outfits to go
+// after, see everything still to get for them in one list, write the collection to a
+// file, and send what is owned but not stored to the batches.
 public sealed class CollectionWindow : ThemedWindow
 {
-    private static readonly string[] Filters = ["All outfits", "Not collected", "Owned, not stored yet", "Collected"];
+    private const int WishListFilter = 4;
+
+    private static readonly string[] Filters =
+        ["All outfits", "Not collected", "Owned, not stored yet", "Collected", "Wish list"];
 
     // A well-known database of the game's items. The link carries the item's number only.
     private const string DatabaseUrl = "https://garlandtools.org/db/#item/";
 
     private readonly Plugin plugin;
     private IReadOnlyList<CollectionOutfit> outfits = [];
+    private IReadOnlySet<uint> ownedNotStored = new HashSet<uint>();
+    private IReadOnlyList<ShoppingItem> shopping = [];
     private bool stale = true;
     private int filter;
     private string search = "";
@@ -29,11 +36,11 @@ public sealed class CollectionWindow : ThemedWindow
     public CollectionWindow(Plugin plugin) : base("A Realm Reorganized+ Collection###ARRPlusCollection", ImGuiWindowFlags.NoCollapse)
     {
         this.plugin = plugin;
-        Size = new Vector2(620, 560);
+        Size = new Vector2(640, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(480, 320),
+            MinimumSize = new Vector2(520, 340),
             MaximumSize = new Vector2(1100, 1400),
         };
     }
@@ -43,6 +50,11 @@ public sealed class CollectionWindow : ThemedWindow
 
     public void MarkStale() => stale = true;
 
+    private HashSet<uint> Wished => plugin.Config.WishedOutfits;
+
+    // Nothing may start while a run or a plan is going.
+    private bool Busy => plugin.Runner.Running || plugin.Tidy != null;
+
     public override void Draw()
     {
         // Reading it walks the dresser, the bags and the game's sheets, so it is done
@@ -50,26 +62,25 @@ public sealed class CollectionWindow : ThemedWindow
         if (stale && !plugin.Runner.Running)
         {
             outfits = plugin.BuildCollection();
+            ownedNotStored = OutfitCollection.OwnedNotStored(outfits);
+            shopping = OutfitCollection.ShoppingList(outfits, Wished);
             stale = false;
         }
 
         DrawHeader();
         DrawControls();
 
-        using var list = ImRaii.Child("##collectionList", Vector2.Zero);
-        if (!list) return;
+        using var tabs = ImRaii.TabBar("##collectionTabs");
+        if (!tabs) return;
 
-        var shown = outfits.Where(Matches).ToList();
-        if (shown.Count == 0)
+        using (var tab = ImRaii.TabItem("Outfits###collectionOutfits"))
         {
-            MainWindow.TextDisabledWrapped(outfits.Count == 0
-                ? "The game's data lists no outfit the armoire can hold in full."
-                : "No outfit matches the filter.");
-            return;
+            if (tab) DrawOutfits();
         }
-
-        foreach (var group in shown.GroupBy(o => o.Category))
-            DrawCategory(group.Key, group.ToList());
+        using (var tab = ImRaii.TabItem($"Shopping list ({shopping.Count})###collectionShopping"))
+        {
+            if (tab) DrawShoppingList();
+        }
     }
 
     private void DrawHeader()
@@ -83,8 +94,7 @@ public sealed class CollectionWindow : ThemedWindow
 
         if (ready > 0)
             MainWindow.TextDisabledWrapped(
-                $"{ready} more {(ready == 1 ? "outfit is" : "outfits are")} owned in full. " +
-                "The batches in the main window can store the pieces that are not in the armoire yet.");
+                $"{ready} more {(ready == 1 ? "outfit is" : "outfits are")} owned in full, and not stored yet.");
 
         if (!plugin.Cabinet.IsFresh)
         {
@@ -97,19 +107,60 @@ public sealed class CollectionWindow : ThemedWindow
 
     private void DrawControls()
     {
-        ImGui.SetNextItemWidth(200 * ImGui.GetIO().FontGlobalScale);
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.SetNextItemWidth(190 * scale);
         ImGui.Combo("##collectionFilter", ref filter, Filters);
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(220 * ImGui.GetIO().FontGlobalScale);
+        ImGui.SetNextItemWidth(200 * scale);
         ImGui.InputTextWithHint("##collectionSearch", "Search an outfit or a piece", ref search, 64);
+
         ImGui.SameLine();
         using (ImRaii.Disabled(plugin.Runner.Running))
         {
             if (ImGui.Button("Refresh")) stale = true;
         }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Read the armoire, the dresser, your bags and the retainer data again.");
+        Tip("Read the armoire, the dresser, your bags and the retainer data again.");
+
+        ImGui.SameLine();
+        using (ImRaii.Disabled(outfits.Count == 0))
+        {
+            if (ImGui.Button("Export")) plugin.ExportCollection(outfits);
+        }
+        Tip("Write the collection to a text file in a \"collection\" folder next to the plugin.");
+
+        // What is owned but not in the armoire can be stored now, through a preview.
+        var canStore = ownedNotStored.Count > 0 && !Busy;
+        using (ImRaii.Disabled(!canStore))
+        {
+            if (Theme.PrimaryButton($"Store owned pieces ({ownedNotStored.Count})###collectionStore"))
+                plugin.BatchPreview.Show(plugin.PreviewStoreOwned(ownedNotStored));
+        }
+        Tip(Busy ? "A run is active."
+            : ownedNotStored.Count == 0 ? "No piece of a listed outfit is owned outside the armoire."
+            : "Show a plan that moves these pieces into the armoire: from the dresser, from outfits in the dresser, and " +
+              "from your bags.\nNothing moves until you press Start there, and nothing is discarded.");
         ImGui.Separator();
+    }
+
+    // ---------------------------------------------------------------- outfits
+
+    private void DrawOutfits()
+    {
+        using var list = ImRaii.Child("##collectionList", Vector2.Zero);
+        if (!list) return;
+
+        var shown = outfits.Where(Matches).ToList();
+        if (shown.Count == 0)
+        {
+            MainWindow.TextDisabledWrapped(
+                outfits.Count == 0 ? "The game's data lists no outfit the armoire can hold in full."
+                : filter == WishListFilter && Wished.Count == 0 ? "Tick the box of an outfit to put it on your wish list."
+                : "No outfit matches the filter.");
+            return;
+        }
+
+        foreach (var group in shown.GroupBy(o => o.Category))
+            DrawCategory(group.Key, group.ToList());
     }
 
     private bool Matches(CollectionOutfit outfit)
@@ -119,6 +170,7 @@ public sealed class CollectionWindow : ThemedWindow
             1 => !outfit.Collected,
             2 => outfit.ReadyToStore,
             3 => outfit.Collected,
+            WishListFilter => Wished.Contains(outfit.SetItemId),
             _ => true,
         };
         if (!wanted) return false;
@@ -143,6 +195,9 @@ public sealed class CollectionWindow : ThemedWindow
 
     private void DrawOutfit(CollectionOutfit outfit)
     {
+        DrawWish(outfit);
+        ImGui.SameLine();
+
         using var node = ImRaii.TreeNode($"{outfit.Name}###collectionOutfit{outfit.SetItemId}");
         plugin.MainWindow.TryOnSetOnRightClick(outfit.SetItemId);
 
@@ -155,6 +210,20 @@ public sealed class CollectionWindow : ThemedWindow
         if (!node) return;
         foreach (var piece in outfit.Pieces)
             DrawPiece(piece);
+    }
+
+    // The tick that puts the outfit on the wish list. Saved at once.
+    private void DrawWish(CollectionOutfit outfit)
+    {
+        var wished = Wished.Contains(outfit.SetItemId);
+        if (ImGui.Checkbox($"##collectionWish{outfit.SetItemId}", ref wished))
+        {
+            if (wished) Wished.Add(outfit.SetItemId);
+            else Wished.Remove(outfit.SetItemId);
+            plugin.Config.Save();
+            shopping = OutfitCollection.ShoppingList(outfits, Wished);
+        }
+        Tip("On your wish list. The Wish list filter and the Shopping list tab show the outfits you tick.");
     }
 
     private void DrawPiece(CollectionPiece piece)
@@ -176,12 +245,60 @@ public sealed class CollectionWindow : ThemedWindow
 
         ImGui.TextColored(Theme.Warning, "missing");
         ImGui.SameLine();
-        if (ImGui.SmallButton($"Database###collectionLink{piece.ItemId}")) Util.OpenLink($"{DatabaseUrl}{piece.ItemId}");
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Open this item's page in Garland Tools in your browser. The link holds only the item's number.");
+        DrawDatabaseButton(piece.ItemId, "outfit");
+        DrawSources(piece.ItemId);
+    }
 
+    // ---------------------------------------------------------------- shopping list
+
+    // Every missing piece of the wished outfits, once each: all there is still to get.
+    private void DrawShoppingList()
+    {
+        using var list = ImRaii.Child("##collectionShoppingList", Vector2.Zero);
+        if (!list) return;
+
+        if (Wished.Count == 0)
+        {
+            MainWindow.TextDisabledWrapped(
+                "Your wish list is empty. In the Outfits tab, tick the box of each outfit you want to collect.");
+            return;
+        }
+        if (shopping.Count == 0)
+        {
+            MainWindow.TextDisabledWrapped("No piece is missing for the outfits on your wish list.");
+            return;
+        }
+
+        MainWindow.TextDisabledWrapped(
+            $"{shopping.Count} {(shopping.Count == 1 ? "piece is" : "pieces are")} missing for the outfits on your wish list.");
+        ImGui.Spacing();
+
+        foreach (var item in shopping)
+        {
+            ImGui.TextUnformatted(plugin.MainWindow.ResolveItemName(item.ItemId));
+            plugin.MainWindow.TryOnOnRightClick(item.ItemId);
+            ImGui.SameLine();
+            DrawDatabaseButton(item.ItemId, "shopping");
+            ImGui.SameLine();
+            MainWindow.TextDisabledWrapped($"for {string.Join(", ", item.Outfits)}");
+            DrawSources(item.ItemId);
+            ImGui.Spacing();
+        }
+    }
+
+    // ---------------------------------------------------------------- shared
+
+    private static void DrawDatabaseButton(uint itemId, string where)
+    {
+        if (ImGui.SmallButton($"Database###collectionLink{where}{itemId}")) Util.OpenLink($"{DatabaseUrl}{itemId}");
+        Tip("Open this item's page in Garland Tools in your browser. The link holds only the item's number.");
+    }
+
+    // What the game's data says about getting the item, under its row.
+    private void DrawSources(uint itemId)
+    {
         using var indent = ImRaii.PushIndent();
-        var sources = plugin.Sources.For(piece.ItemId);
+        var sources = plugin.Sources.For(itemId);
         if (sources.Count == 0)
         {
             MainWindow.TextDisabledWrapped("The game's data does not say how to get this. Seasonal event and store items are like that.");
@@ -189,5 +306,10 @@ public sealed class CollectionWindow : ThemedWindow
         }
         foreach (var source in sources)
             MainWindow.TextDisabledWrapped($"{source.Kind}: {source.Text}");
+    }
+
+    private static void Tip(string text)
+    {
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(text);
     }
 }

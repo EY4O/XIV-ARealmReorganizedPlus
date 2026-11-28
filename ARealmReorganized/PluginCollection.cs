@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using ARealmReorganized.Services;
@@ -27,6 +30,28 @@ public sealed partial class Plugin
 
         Sources.Build(outfits.SelectMany(o => o.Pieces).Select(p => p.ItemId).ToHashSet());
         return outfits;
+    }
+
+    // Writes the collection to a text file next to the plugin, and says where.
+    public void ExportCollection(IReadOnlyList<CollectionOutfit> outfits)
+    {
+        try
+        {
+            var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "collection");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, $"collection-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            var text = CollectionExport.Text(
+                outfits, Config.WishedOutfits, MainWindow.ResolveItemName,
+                itemId => Sources.For(itemId).Select(source => $"{source.Kind}: {source.Text}").ToList(),
+                DateTime.Now);
+            File.WriteAllText(path, text, new UTF8Encoding(false));
+            Service.ChatGui.Print($"Collection saved ({outfits.Count} outfits): {path}", Name, null);
+        }
+        catch (Exception ex)
+        {
+            Service.ChatGui.PrintError($"The collection could not be saved: {ex.Message}", Name, null);
+            Service.Log.Error(ex, "Collection export failed.");
+        }
     }
 
     // Every place outside the armoire where an item is known to be, in words.

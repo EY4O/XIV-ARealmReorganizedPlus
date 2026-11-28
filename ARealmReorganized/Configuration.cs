@@ -46,6 +46,9 @@ public sealed class Configuration : IPluginConfiguration
     // Off, the player opens them, as before.
     public bool OpenWindowsAutomatically { get; set; } = true;
 
+    // The outfits the player marked in the Collection window as the ones to go after.
+    public HashSet<uint> WishedOutfits { get; set; } = new();
+
     // A window says how a run or a plan went, once it has ended.
     public bool ShowRunSummary { get; set; } = true;
 

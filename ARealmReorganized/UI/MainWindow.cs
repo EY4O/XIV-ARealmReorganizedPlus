@@ -537,8 +537,8 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         if (plugin.Tidy is not { } plan) return;
 
         Theme.Section(plan.Current is { } stage
-            ? $"Tidy all - stage {plan.Number} of {plan.Count}: {TidyPlan.Name(stage)}"
-            : "Tidy all");
+            ? $"{plan.Name} - stage {plan.Number} of {plan.Count}: {TidyPlan.StageName(stage)}"
+            : plan.Name);
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(plugin.TidyAwaitsApproval
             ? "Waiting for your approval of the discard list. Cancel there skips that stage."

@@ -82,9 +82,13 @@ Each outfit opens to its pieces, and each piece is in one of three states:
 - **owned** — you have it, but somewhere else: the dresser, an outfit, your bags, the Armoury Chest or a retainer. The row says where. The batches in the main window can store it.
 - **missing** — with what the game's data says about getting it: an achievement that awards it, a quest that gives it, a shop that sells it for gil or trades it for something else. A **Database** button opens the item's page in Garland Tools in your browser; the link holds only the item's number.
 
-The game has no single field for how an item is obtained, so for many items, seasonal event and store items above all, the data says nothing and the row says so. A filter shows all outfits, those not collected, those owned in full but not stored yet, or those collected, and the search finds an outfit or a piece by name. Right-click an outfit or a piece to try it on.
+The game has no single field for how an item is obtained, so for many items, seasonal event and store items above all, the data says nothing and the row says so. A filter shows all outfits, those not collected, those owned in full but not stored yet, those collected, or your wish list, and the search finds an outfit or a piece by name. Inside a category the outfits nearest to complete come first, and the collected ones last. Right-click an outfit or a piece to try it on.
 
-The marks come from the same data as a scan: the armoire and the retainers as last seen. Nothing in this window moves an item.
+- **Wish list** — tick the box of each outfit you want. The **Shopping list** tab then shows every piece still missing for them, once each, with its sources.
+- **Store owned pieces** — opens a plan, with its own preview, that moves the pieces you own outside the armoire into it: from the dresser, from outfits in the dresser, and from your bags, with materia retrieved first. It discards nothing, and a gear set's items stay.
+- **Export** — writes the collection to a text file in a `collection` folder next to the plugin.
+
+The marks come from the same data as a scan: the armoire and the retainers as last seen.
 </details>
 
 <details>

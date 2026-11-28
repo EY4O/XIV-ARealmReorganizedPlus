@@ -13,14 +13,18 @@ public enum TidyStage
     SetsIntoOutfits,
 }
 
-// One approval for the whole tidy-up: the batches one after another, each working from a
+// One approval for several batches: the batches one after another, each working from a
 // fresh scan, since what one stage moves is what the next one finds.
 //
-// The order follows from that. The armoire comes first, because a piece it holds takes no
-// dresser slot at all: dresser gear, then carried gear, with materia taken out before the
-// armoire would strip it. Only then are spare dresser copies taken out, because by now
-// the armoire covers more of them, and carried copies of what the armoire holds offered
-// for discarding. What is still loose in the dresser goes into outfits last.
+// "Tidy all" is every stage, in an order that follows from that. The armoire comes
+// first, because a piece it holds takes no dresser slot at all: dresser gear, then
+// carried gear, with materia taken out before the armoire would strip it. Only then are
+// spare dresser copies taken out, because by now the armoire covers more of them, and
+// carried copies of what the armoire holds offered for discarding. What is still loose in
+// the dresser goes into outfits last.
+//
+// A plan can also be narrower: fewer stages, and only certain items. The collection's
+// "store owned pieces" is the three armoire stages for the pieces it names.
 //
 // Which items a stage takes is the player's choice, made once: every item its list
 // offers, with three exceptions. Taking duplicates out keeps to the scan's own ticks, so
@@ -28,6 +32,8 @@ public enum TidyStage
 // with materia is stored only after the retrieval stage has emptied it.
 public sealed class TidyPlan
 {
+    public const string TidyAllName = "Tidy all";
+
     public static readonly IReadOnlyList<TidyStage> Order =
     [
         TidyStage.DresserToArmoire,
@@ -38,20 +44,42 @@ public sealed class TidyPlan
         TidyStage.SetsIntoOutfits,
     ];
 
+    // The stages that put things into the armoire, and nothing else.
+    public static readonly IReadOnlyList<TidyStage> IntoArmoire =
+    [
+        TidyStage.DresserToArmoire,
+        TidyStage.RetrieveMateria,
+        TidyStage.BagsToArmoire,
+    ];
+
+    private readonly IReadOnlySet<uint>? onlyItems;
     private int index;
 
+    // onlyItems: when given, the plan touches these items and no others.
+    public TidyPlan(string name = TidyAllName, IReadOnlyList<TidyStage>? stages = null, IReadOnlySet<uint>? onlyItems = null)
+    {
+        Name = name;
+        Stages = stages ?? Order;
+        this.onlyItems = onlyItems;
+    }
+
+    public string Name { get; }
+    public IReadOnlyList<TidyStage> Stages { get; }
+
     // The stage that is due or under way, or null when every stage is behind.
-    public TidyStage? Current => index < Order.Count ? Order[index] : null;
+    public TidyStage? Current => index < Stages.Count ? Stages[index] : null;
 
     public int Number => index + 1;
-    public int Count => Order.Count;
+    public int Count => Stages.Count;
 
     public void Advance()
     {
-        if (index < Order.Count) index++;
+        if (index < Stages.Count) index++;
     }
 
-    public static string Name(TidyStage stage) => stage switch
+    public bool Wants(uint itemId) => onlyItems == null || onlyItems.Contains(itemId);
+
+    public static string StageName(TidyStage stage) => stage switch
     {
         TidyStage.DresserToArmoire => "Dresser to armoire",
         TidyStage.RetrieveMateria => "Retrieve materia",
@@ -63,25 +91,29 @@ public sealed class TidyPlan
 
     // ---------------------------------------------------------------- what each stage takes
 
-    // Every loose copy the armoire can take, then every outfit it can replace, piece by piece.
-    public static IReadOnlyList<RestoreCandidate> TransferPicks(
+    // Every loose copy the armoire can take, then every outfit it can replace, piece by
+    // piece. An outfit comes apart as a whole, so one wanted piece brings the others.
+    public IReadOnlyList<RestoreCandidate> TransferPicks(
         IEnumerable<RestoreCandidate> candidates, IEnumerable<OutfitCandidate>? outfits = null) =>
-        [.. candidates, .. (outfits ?? []).SelectMany(OutfitToArmoirePlan.Pieces)];
+    [
+        .. candidates.Where(c => Wants(c.ItemId)),
+        .. (outfits ?? []).Where(o => o.Pieces.Any(p => Wants(p.ItemId))).SelectMany(OutfitToArmoirePlan.Pieces),
+    ];
 
-    public static IReadOnlyList<StoreCandidate> MateriaPicks(IEnumerable<StoreCandidate> candidates) =>
-        candidates.Where(c => !c.Item.InGearSet && c.Item.MateriaCount > 0).ToList();
+    public IReadOnlyList<StoreCandidate> MateriaPicks(IEnumerable<StoreCandidate> candidates) =>
+        candidates.Where(c => Wants(c.Item.ItemId) && !c.Item.InGearSet && c.Item.MateriaCount > 0).ToList();
 
     // An item that still has materia here kept it through the retrieval stage, or never
     // had that stage's turn; storing it would destroy the materia, so it stays.
-    public static IReadOnlyList<StoreCandidate> StorePicks(IEnumerable<StoreCandidate> candidates) =>
-        candidates.Where(c => !c.Item.InGearSet && c.Item.MateriaCount == 0).ToList();
+    public IReadOnlyList<StoreCandidate> StorePicks(IEnumerable<StoreCandidate> candidates) =>
+        candidates.Where(c => Wants(c.Item.ItemId) && !c.Item.InGearSet && c.Item.MateriaCount == 0).ToList();
 
-    public static IReadOnlyList<RestoreCandidate> DuplicatePicks(IEnumerable<RestoreCandidate> candidates) =>
-        candidates.Where(c => c.SelectedByDefault).ToList();
+    public IReadOnlyList<RestoreCandidate> DuplicatePicks(IEnumerable<RestoreCandidate> candidates) =>
+        candidates.Where(c => Wants(c.ItemId) && c.SelectedByDefault).ToList();
 
-    public static IReadOnlyList<DiscardCandidate> DiscardPicks(IEnumerable<DiscardCandidate> candidates) =>
-        candidates.ToList();
+    public IReadOnlyList<DiscardCandidate> DiscardPicks(IEnumerable<DiscardCandidate> candidates) =>
+        candidates.Where(c => Wants(c.Item.ItemId)).ToList();
 
-    public static IReadOnlyList<SetCandidate> SetPicks(IEnumerable<SetCandidate> candidates) =>
-        candidates.ToList();
+    public IReadOnlyList<SetCandidate> SetPicks(IEnumerable<SetCandidate> candidates) =>
+        onlyItems == null ? candidates.ToList() : [];
 }

@@ -44,11 +44,11 @@ dotnet test ARealmReorganized.sln
 | `TransferPlanTests` | The approved list behind a dresser-to-armoire move across its cycles: what is left, taken out, kept by the game |
 | `SetRegroupTests` | Which sets become outfits and from which pieces; the outfit sequence, prisms and halts |
 | `OutfitToArmoirePlanTests`, `OutfitRestoreTests` | Which outfits the armoire can replace; taking their pieces out one at a time, refusals, halts, and what waits for the next cycle |
-| `TidyPlanTests` | The order of the tidy plan's stages, and which items each stage takes |
+| `TidyPlanTests` | The order of the tidy plan's stages, which items each stage takes, and a narrower plan with fewer stages and named items |
 | `RoomStepsTests` | Opening and closing the Glamour Dresser and the armoire: one click each, the other window closed first, reach, and halts |
 | `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
-| `OutfitCollectionTests` | Which outfits the collection lists, the state of each piece, and when an outfit counts as collected |
+| `OutfitCollectionTests` | Which outfits the collection lists, the state of each piece, when an outfit counts as collected, the order inside a category, the shopping list and the export |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
 
 The tests cannot start the game. Anything that touches it needs a manual check in game after a change.

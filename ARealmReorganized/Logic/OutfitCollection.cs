@@ -73,10 +73,101 @@ public static class OutfitCollection
             result.Add(new CollectionOutfit(set.SetItemId, nameOf(set.SetItemId), categoryOf(pieceIds[0]), pieces));
         }
 
+        // Within a category the nearest to complete come first: what is left to find, then
+        // what is left to store. A collected outfit has nothing left, so it goes last.
         return result
             .OrderBy(o => o.Category, StringComparer.Ordinal)
+            .ThenBy(o => o.Collected)
+            .ThenBy(o => o.Missing)
+            .ThenBy(o => o.OwnedElsewhere)
             .ThenBy(o => o.Name, StringComparer.Ordinal)
             .ThenBy(o => o.SetItemId)
             .ToList();
+    }
+
+    // Every piece that is owned but not in the armoire, across all the outfits: what the
+    // batches could store today.
+    public static IReadOnlySet<uint> OwnedNotStored(IEnumerable<CollectionOutfit> outfits) =>
+        outfits.SelectMany(o => o.Pieces)
+            .Where(p => p.State == PieceState.OwnedElsewhere)
+            .Select(p => p.ItemId)
+            .ToHashSet();
+
+    // The missing pieces of the outfits on the wish list, each once, with the outfits it
+    // would complete: everything there is still to get.
+    public static IReadOnlyList<ShoppingItem> ShoppingList(IEnumerable<CollectionOutfit> outfits, IReadOnlySet<uint> wished)
+    {
+        var order = new List<uint>();
+        var outfitsByPiece = new Dictionary<uint, List<string>>();
+        foreach (var outfit in outfits.Where(o => wished.Contains(o.SetItemId)))
+        {
+            foreach (var piece in outfit.Pieces.Where(p => p.State == PieceState.Missing))
+            {
+                if (!outfitsByPiece.TryGetValue(piece.ItemId, out var names))
+                {
+                    outfitsByPiece[piece.ItemId] = names = new List<string>();
+                    order.Add(piece.ItemId);
+                }
+                if (!names.Contains(outfit.Name)) names.Add(outfit.Name);
+            }
+        }
+        return order.Select(itemId => new ShoppingItem(itemId, outfitsByPiece[itemId])).ToList();
+    }
+}
+
+// One piece still to get, and the wished outfits it belongs to.
+public sealed record ShoppingItem(uint ItemId, IReadOnlyList<string> Outfits);
+
+// The collection as a text file, to read outside the game.
+public static class CollectionExport
+{
+    public static string Text(
+        IReadOnlyList<CollectionOutfit> outfits,
+        IReadOnlySet<uint> wished,
+        Func<uint, string> nameOf,
+        Func<uint, IReadOnlyList<string>> sourcesOf,
+        DateTime when)
+    {
+        var text = new System.Text.StringBuilder();
+        var collected = outfits.Count(o => o.Collected);
+        var ready = outfits.Count(o => o.ReadyToStore);
+        text.AppendLine($"A Realm Reorganized+ collection, {when:yyyy-MM-dd HH:mm}");
+        text.AppendLine($"{collected} of {outfits.Count} outfits in the armoire. {ready} more owned in full, not stored yet.");
+        text.AppendLine("[x] collected   [~] owned in full, not stored yet   [ ] not complete   * on the wish list");
+
+        foreach (var group in outfits.GroupBy(o => o.Category))
+        {
+            var all = group.ToList();
+            text.AppendLine();
+            text.AppendLine($"== {(group.Key.Length == 0 ? "Other" : group.Key)} ({all.Count(o => o.Collected)} / {all.Count})");
+            foreach (var outfit in all)
+            {
+                var mark = outfit.Collected ? "[x]" : outfit.ReadyToStore ? "[~]" : "[ ]";
+                var star = wished.Contains(outfit.SetItemId) ? " *" : "";
+                var count = outfit.Collected ? "" : $" - {outfit.InArmoire} of {outfit.Pieces.Count} in the armoire, {outfit.Missing} missing";
+                text.AppendLine($"{mark} {outfit.Name}{star}{count}");
+                if (outfit.Collected) continue;
+
+                foreach (var piece in outfit.Pieces)
+                {
+                    var name = nameOf(piece.ItemId);
+                    switch (piece.State)
+                    {
+                        case PieceState.InArmoire:
+                            text.AppendLine($"      in the armoire: {name}");
+                            break;
+                        case PieceState.OwnedElsewhere:
+                            text.AppendLine($"      owned, in {piece.Where}: {name}");
+                            break;
+                        default:
+                            text.AppendLine($"      missing: {name}");
+                            foreach (var source in sourcesOf(piece.ItemId))
+                                text.AppendLine($"            {source}");
+                            break;
+                    }
+                }
+            }
+        }
+        return text.ToString();
     }
 }
