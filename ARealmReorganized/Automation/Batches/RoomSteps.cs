@@ -22,6 +22,11 @@ public interface IRoomActions
     // The armoire's first menu, the one that offers "Store an item."
     bool IsArmoireMenuOpen { get; }
 
+    // The game has told us in this session what the dresser, or the armoire, holds. It
+    // does so the first time the object is opened, and keeps that up to date after.
+    bool IsDresserLoaded { get; }
+    bool IsArmoireLoaded { get; }
+
     // The game holds the character in an event, which is the case while a window of one
     // of the room's objects is open.
     bool IsOccupied { get; }
@@ -92,6 +97,32 @@ public sealed class RoomSteps(IRoomActions room, ActionPacer pacer, ActionLog lo
         new RunStep("Open the armoire", () => Open(RoomObject.Armoire), SendTimeout),
         new RunStep("Choose \"Store an item.\"", ChooseStore, WindowTimeout),
         new RunStep("Wait for the armoire's store window", () => room.IsArmoireStoreOpen ? StepResult.Done : StepResult.Wait, WindowTimeout),
+    ];
+
+    // Opens an object only so that the game loads what it holds, then closes it again.
+    // For a scan: nothing is moved.
+    public IReadOnlyList<RunStep> LoadData(bool dresser, bool armoire)
+    {
+        var steps = new List<RunStep>();
+        if (dresser) steps.AddRange(OpenDresser());
+        if (armoire)
+        {
+            steps.AddRange(OpenArmoireStore());
+            steps.Add(new RunStep(
+                "Wait for the armoire's list", () => room.IsArmoireLoaded ? StepResult.Done : StepResult.Wait, WindowTimeout));
+        }
+        steps.AddRange(Close());
+        return steps;
+    }
+
+    // Closes the dresser and the armoire, whoever opened them, for a batch that needs
+    // the character free.
+    public IReadOnlyList<RunStep> CloseAll() =>
+    [
+        new RunStep("Close the Glamour Dresser", () => CloseOther(RoomObject.Dresser), SendTimeout),
+        new RunStep("Wait for the Glamour Dresser to close", WaitFreeAfterClose, WindowTimeout),
+        new RunStep("Close the armoire", () => CloseOther(RoomObject.Armoire), SendTimeout),
+        new RunStep("Wait for the armoire to close", WaitFreeAfterClose, WindowTimeout),
     ];
 
     // Closes what these steps opened, and waits until the character is free again.

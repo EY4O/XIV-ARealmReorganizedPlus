@@ -236,6 +236,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // refreshes lists that are already on screen; it never does the first scan itself.
     public void RequestScan() => rescanRequested = hasScanned;
 
+    // Scans the next time the window draws with no run active, the first scan included.
+    public void ScanWhenIdle() => rescanRequested = true;
+
     // The outfit a dresser piece is folded into, 0 when it sits loose.
     internal uint OutfitOf(uint itemId) => outfitByPiece.GetValueOrDefault(itemId);
 
@@ -357,12 +360,18 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         // A scan mid-run would redraw the lists a batch is working from.
         using (ImRaii.Disabled(running))
         {
-            if (batchReady ? ImGui.Button("Scan", scanSize) : Theme.PrimaryButton("Scan", scanSize)) RunScan();
+            // With old dresser or armoire data, a short run reads it first and the scan follows.
+            if ((batchReady ? ImGui.Button("Scan", scanSize) : Theme.PrimaryButton("Scan", scanSize))
+                && !plugin.StartFreshScan())
+                RunScan();
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(running
                 ? "Scan is locked while a run is active."
-                : "Read the dresser, armoire, bags and retainer data, and list what can be tidied up.");
+                : "Read the dresser, armoire, bags and retainer data, and list what can be tidied up." +
+                  (plugin.OpensWindows
+                      ? "\nIf the game has not loaded the dresser or the armoire in this session, the plugin opens it once to read it."
+                      : ""));
 
         if (!showBatch) return;
         ImGui.SameLine();

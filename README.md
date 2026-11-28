@@ -47,10 +47,10 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 
 ## 🚀 Getting Started
 
-1. Type `/arr`. Open the Glamour Dresser and the Armoire once each, so the plugin can read what they hold.
-2. Click **Scan**. Each tab now lists what it can do, with a tick beside every item.
+1. Go to an inn room and stand between the Glamour Dresser and the armoire, within reach of both. Type `/arr`.
+2. Click **Scan**. The first time in a session the plugin opens the dresser and the armoire once each to read what they hold. Each tab now lists what it can do, with a tick beside every item.
 3. Pick a tab, for example **Dresser → Armoire**, and adjust the ticks. **Check all**, **Uncheck all** and **Defaults** work on the whole list.
-4. In an inn room, stand between the Glamour Dresser and the armoire, within reach of both. Click **Preview batch**, read the list and the warnings, then click **Start**. The plugin opens the window it needs and closes it when the batch is done.
+4. Click **Preview batch**, read the list and the warnings, then click **Start**. The plugin opens the window it needs and closes it when the batch is done.
 5. **Dresser → Armoire** then runs by itself: dresser, armoire, and back to the dresser for the rest, until the list is done. If it pauses, a guide under the status bar says why and has the button for the next step.
 6. To stop at any time, click the red **STOP** button or type `/arr stop`. Nothing moves again until you click **Resume**.
 
@@ -79,7 +79,9 @@ With **Settings → Inn room → Open the dresser and the armoire** on, which is
 - **Your character does not move.** Stand where both are within 3 yalms. A preview will not start, and a run halts, when the one it needs is out of reach.
 - Only one of the two can be open, so the batch closes the other one first.
 - At the end it closes what it opened. A window you opened yourself is left as it is.
-- It is built for an inn room. In a house or an apartment the dresser and the armoire are furnishings, which the game opens another way, so open them yourself there.
+- It is built for an inn room, which is where the Glamour Dresser and the armoire stand together.
+- **Scan** uses it too: when the game has not loaded the dresser or the armoire in this session, a click on **Scan** opens it once, lets the game load it, closes it, and then scans. Out of reach, the scan runs at once with the data saved from last time.
+- The batches that need both closed, **Discard copies** and **Retrieve materia**, close them first.
 - The armoire's menu entry is found by its English text, so this needs the English game client.
 
 Off, nothing is opened for you, and the batches wait for the window as before.
@@ -135,7 +137,7 @@ The armoire keeps one of each item forever, so a second copy in your bags only t
 
 **A discard is permanent.** So a copy is discarded only when all of this holds, checked again while the batch runs:
 
-- The game itself shows the item in the armoire at that moment. Open the armoire once per session so the plugin can read it.
+- The game itself shows the item in the armoire at that moment. If the game has not loaded the armoire in this session, the batch opens it once first.
 - The bag slot still holds the very copy the scan saw: same item, dye, materia and glamour.
 - The Grand Company would not take it in an Expert Delivery. Gear with a pink, green or blue icon and a vendor sell value is kept for that, and its row says so.
 - No gear set uses the item.

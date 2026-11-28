@@ -106,8 +106,9 @@ public sealed class ConfigWindow : ThemedWindow
 
         return Row("Open the dresser and the armoire",
             "A batch opens the Glamour Dresser or the armoire by itself and closes it when it is done, and a dresser " +
-            "to armoire move goes through all its cycles after one approval. Your character does not move: stand " +
-            "where the two are in reach. This is for an inn room. Off, you open them yourself.",
+            "to armoire move goes through all its cycles after one approval. Scan opens them once too, when the game " +
+            "has not loaded them in this session. Your character does not move: stand where the two are in reach. " +
+            "This is for an inn room. Off, you open them yourself.",
             () =>
             {
                 var on = c.OpenWindowsAutomatically;

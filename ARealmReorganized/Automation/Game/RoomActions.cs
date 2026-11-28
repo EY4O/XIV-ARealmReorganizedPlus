@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using AtkValueType = FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType;
 using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
@@ -37,17 +38,37 @@ internal sealed unsafe class RoomActions : IRoomActions
     private const string StoreEntryText = "Store an item.";
     private const int MenuFirstEntryIndex = 7;
 
+    private readonly Func<bool> dresserHasLiveData;
     private string? dresserName;
     private string? armoireName;
 
+    // dresserHasLiveData: the scan's own test for dresser data that came from the game.
+    public RoomActions(Func<bool> dresserHasLiveData)
+    {
+        this.dresserHasLiveData = dresserHasLiveData;
+    }
+
     public bool IsDresserOpen => GameWindows.Open(DresserAddon) != null;
 
-    public bool IsDresserReady
+    public bool IsDresserReady => IsDresserOpen && DresserBoxLoaded;
+
+    public bool IsDresserLoaded => DresserBoxLoaded || dresserHasLiveData();
+
+    public bool IsArmoireLoaded
+    {
+        get
+        {
+            var ui = UIState.Instance();
+            return ui != null && ui->Cabinet.IsCabinetLoaded();
+        }
+    }
+
+    private static bool DresserBoxLoaded
     {
         get
         {
             var manager = MirageManager.Instance();
-            return IsDresserOpen && manager != null && manager->PrismBoxLoaded;
+            return manager != null && manager->PrismBoxLoaded;
         }
     }
 

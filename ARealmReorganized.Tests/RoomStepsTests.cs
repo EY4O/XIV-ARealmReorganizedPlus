@@ -25,6 +25,8 @@ public class RoomStepsTests
         public bool IsDresserReady => IsDresserOpen;
         public bool IsArmoireStoreOpen { get; set; }
         public bool IsArmoireMenuOpen { get; set; }
+        public bool IsDresserLoaded { get; set; }
+        public bool IsArmoireLoaded { get; set; }
 
         public bool IsOccupied =>
             OtherWindowOpen || IsDresserOpen || IsArmoireStoreOpen || IsArmoireMenuOpen || closing > 0;
@@ -34,7 +36,11 @@ public class RoomStepsTests
         public void Interact(RoomObject target)
         {
             Sent.Add($"interact {target}");
-            if (target == RoomObject.Dresser) IsDresserOpen = true;
+            if (target == RoomObject.Dresser)
+            {
+                IsDresserOpen = true;
+                IsDresserLoaded = true;
+            }
             else IsArmoireMenuOpen = true;
         }
 
@@ -43,6 +49,7 @@ public class RoomStepsTests
             Sent.Add("choose store");
             IsArmoireMenuOpen = false;
             IsArmoireStoreOpen = true;
+            IsArmoireLoaded = true;
         }
 
         public bool CloseDresser()
@@ -197,6 +204,57 @@ public class RoomStepsTests
 
         Assert.Empty(rig.Room.Sent);
         Assert.True(rig.Room.IsDresserOpen);
+        Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void LoadingDataOpensEachObjectOnceAndLeavesBothClosed()
+    {
+        var rig = new Rig();
+
+        rig.Run(rig.Steps.LoadData(dresser: true, armoire: true));
+
+        Assert.Equal(
+            ["interact Dresser", "close Dresser", "interact Armoire", "choose store", "close Armoire"], rig.Room.Sent);
+        Assert.True(rig.Room.IsDresserLoaded);
+        Assert.True(rig.Room.IsArmoireLoaded);
+        Assert.False(rig.Room.IsOccupied);
+        Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void LoadingDataOpensOnlyWhatWasAskedFor()
+    {
+        var rig = new Rig();
+
+        rig.Run(rig.Steps.LoadData(dresser: false, armoire: true));
+
+        Assert.Equal(["interact Armoire", "choose store", "close Armoire"], rig.Room.Sent);
+        Assert.False(rig.Room.IsDresserLoaded);
+        Assert.False(rig.Room.IsOccupied);
+    }
+
+    [Fact]
+    public void CloseAllClosesAWindowThePlayerOpened()
+    {
+        var rig = new Rig();
+        rig.Room.IsArmoireStoreOpen = true;
+
+        rig.Run(rig.Steps.CloseAll());
+
+        Assert.Equal(["close Armoire"], rig.Room.Sent);
+        Assert.False(rig.Room.IsOccupied);
+        Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void CloseAllDoesNothingWhenBothAreClosed()
+    {
+        var rig = new Rig();
+
+        rig.Run(rig.Steps.CloseAll());
+
+        Assert.Empty(rig.Room.Sent);
         Assert.False(rig.Halt.IsHalted);
     }
 

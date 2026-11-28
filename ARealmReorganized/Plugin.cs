@@ -60,7 +60,7 @@ public sealed class Plugin : IDalamudPlugin
     internal SetActions SetActions { get; }
     internal MateriaActions MateriaActions { get; }
     internal DiscardActions DiscardActions { get; }
-    internal RoomActions RoomActions { get; } = new();
+    internal RoomActions RoomActions { get; }
     internal FittingRoom FittingRoom { get; } = new();
     internal GameProbe Probe { get; }
 
@@ -110,6 +110,7 @@ public sealed class Plugin : IDalamudPlugin
         SetActions = new SetActions(DresserActions);
         MateriaActions = new MateriaActions(DresserActions);
         DiscardActions = new DiscardActions(ArmoireActions);
+        RoomActions = new RoomActions(() => Dresser.IsLive);
         Runner.Changed += OnRunChanged;
         Halt.Halted += OnHalted;
 
@@ -348,6 +349,43 @@ public sealed class Plugin : IDalamudPlugin
         var room = new RoomSteps(RoomActions, Pacing, ActionLog);
         return [.. room.OpenArmoireStore(), .. steps, .. room.Close()];
     }
+
+    // A batch that needs the dresser and the armoire closed, with the closing before it
+    // when the plugin does that. needsArmoireList: the batch must know from the game what
+    // the armoire holds, so an armoire the game has not loaded yet is opened once first.
+    private IReadOnlyList<RunStep> WithRoomClosed(IReadOnlyList<RunStep> steps, bool needsArmoireList = false)
+    {
+        if (!OpensWindows) return steps;
+        var room = new RoomSteps(RoomActions, Pacing, ActionLog);
+        return needsArmoireList && !RoomActions.IsArmoireLoaded
+            ? [.. room.LoadData(dresser: false, armoire: true), .. steps]
+            : [.. room.CloseAll(), .. steps];
+    }
+
+    // A scan was asked for. When the game has not loaded the dresser or the armoire in
+    // this session and the plugin can open it from where the character stands, a short
+    // run opens it, lets the game load it and closes it, and the scan follows that run.
+    // False when there is nothing to load or no way to, in which case the caller scans at
+    // once with what there is.
+    public bool StartFreshScan()
+    {
+        if (!OpensWindows || Halt.IsHalted || Runner.Running || !Service.ClientState.IsLoggedIn) return false;
+
+        // Busy with some other window: the scan does not get in its way.
+        var roomWindowOpen = RoomActions.IsDresserOpen || RoomActions.IsArmoireStoreOpen || RoomActions.IsArmoireMenuOpen;
+        if (RoomActions.IsOccupied && !roomWindowOpen) return false;
+
+        var dresser = !RoomActions.IsDresserLoaded && RoomSteps.ReachBlocker(RoomActions, RoomObject.Dresser) == null;
+        var armoire = !RoomActions.IsArmoireLoaded && RoomSteps.ReachBlocker(RoomActions, RoomObject.Armoire) == null;
+        if (!dresser && !armoire) return false;
+
+        var room = new RoomSteps(RoomActions, Pacing, ActionLog);
+        if (!StartRun("Read the dresser and the armoire", room.LoadData(dresser, armoire))) return false;
+        scanAfterRun = true;
+        return true;
+    }
+
+    private bool scanAfterRun;
 
     // Why a batch at the dresser cannot start, or null. An open dresser is always enough;
     // a closed one is too when the plugin can open it from where the character stands.
@@ -667,7 +705,7 @@ public sealed class Plugin : IDalamudPlugin
             Start = () =>
             {
                 var batch = new MateriaRetrieveBatch(MateriaActions, Pacing, ActionLog, FreeSlotReserve);
-                return StartRun("Retrieve materia", batch.Build(picks));
+                return StartRun("Retrieve materia", WithRoomClosed(batch.Build(picks)));
             },
         };
     }
@@ -679,7 +717,7 @@ public sealed class Plugin : IDalamudPlugin
             "success rate of only 40% for a grade XII. Storing the item with its materia would destroy it for certain.";
         if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
-        if (MateriaActions.IsBusyWindowOpen)
+        if (!OpensWindows && MateriaActions.IsBusyWindowOpen)
             return new(Caution: caution, Blocker: "Close the Glamour Dresser and the armoire first.");
 
         int free;
@@ -717,7 +755,7 @@ public sealed class Plugin : IDalamudPlugin
             Start = () =>
             {
                 var batch = new ArmoireDiscardBatch(DiscardActions, Pacing, ActionLog);
-                return StartRun("Discard copies", batch.Build(picks));
+                return StartRun("Discard copies", WithRoomClosed(batch.Build(picks), needsArmoireList: true));
             },
             StartLabel = "Discard",
             Destructive = true,
@@ -734,11 +772,16 @@ public sealed class Plugin : IDalamudPlugin
             "if the Grand Company accepts it in an Expert Delivery, or if a gear set uses it.";
         if (Halt.IsHalted) return new(info, caution, "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(info, caution, "Another run is active.");
-        if (DiscardActions.IsBusyWindowOpen)
+        if (!OpensWindows && DiscardActions.IsBusyWindowOpen)
             return new(info, caution, "Close the Glamour Dresser and the armoire first.");
         if (!DiscardActions.IsArmoireLoaded)
-            return new(info, caution,
-                "Open the armoire once in this session, then close it. The plugin must read from the game what the armoire holds.");
+        {
+            // The batch can open the armoire once itself, when it is in reach.
+            var unread = OpensWindows
+                ? RoomSteps.ReachBlocker(RoomActions, RoomObject.Armoire)
+                : "Open the armoire once in this session, then close it. The plugin must read from the game what the armoire holds.";
+            if (unread != null) return new(info, caution, unread);
+        }
         return new(info, caution);
     }
 
@@ -764,8 +807,11 @@ public sealed class Plugin : IDalamudPlugin
         UpdatePendingArmoire();
         PlanNextStage(status, endedDresserStage, endedArmoireStage);
 
-        // Whatever the run moved, the lists on screen were drawn before it.
-        MainWindow.RequestScan();
+        // Whatever the run moved, the lists on screen were drawn before it. A run that
+        // only loaded data for a scan is followed by that scan, the first one included.
+        if (scanAfterRun) MainWindow.ScanWhenIdle();
+        else MainWindow.RequestScan();
+        scanAfterRun = false;
     }
 
     // A run assumes the character stays where it started. Leaving the zone or the game
