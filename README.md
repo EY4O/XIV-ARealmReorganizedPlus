@@ -13,7 +13,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 
 ![A batch storing carried gear in the armoire, with its progress in the status bar](docs/images/hero.png)
 
-> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. It is tested on the English game client only.
+> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It comes from a custom repository or from your own build, and you use it at your own risk. It is tested on the English game client only.
 
 ---
 
@@ -40,7 +40,18 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 
 ## 📦 Installation
 
-There is one way to install this fork: build it and load it as a dev plugin.
+### Option 1: **Custom repository** (Recommended)
+
+1. In game, open `/xlsettings`.
+2. Under **Experimental → Custom Plugin Repositories**, add this URL and save:
+
+   ```text
+   https://xiv.eternalpose.io/repo.json
+   ```
+
+3. Open `/xlplugins`, search for **A Realm Reorganized+**, and install it. Updates arrive the same way.
+
+### Option 2: **Build it yourself**
 
 1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [XIVLauncher](https://goatcorp.github.io/) with Dalamud. Start the game once so Dalamud's files exist.
 2. Build the plugin from the repository folder:

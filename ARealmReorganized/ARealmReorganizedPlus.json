@@ -1,20 +1,21 @@
 {
     "Name": "A Realm Reorganized+",
-    "Author": "Nepharyas",
-    "Punchline": "Find what to clean up across your dresser, bags and retainers using the 7.5 Armoire.",
-    "Description": "Scans the Glamour Dresser for items that can now be stored in the Armoire (per patch 7.5), finds partial and complete sets, and spots duplicates across the dresser, armoire, bags, armoury, saddlebag and retainers. Everything it finds gets highlighted right in the game's inventory windows, one color per intent, so you can see what to grab without hunting.",
+    "Author": "Looneth",
+    "Punchline": "Tidy your glamour collection in batches: one scan, one approval, and the items move themselves.",
+    "Description": "A fork of A Realm Reorganized by Nepharyas that also moves the items. It finds what you can clean up across the Glamour Dresser, the Armoire, your bags and your retainers, then moves gear into the Armoire, regroups sets into outfits and clears duplicates, in batches that you preview and approve. In an inn room it opens the dresser and the armoire itself, and a Collection window shows every outfit the Armoire can hold and what you still need for it. This plugin automates item moves, which is against the game's terms of service: use it at your own risk. Tested on the English client only.",
     "ApplicableVersion": "any",
     "Tags": [
         "glamour",
         "armoire",
         "dresser",
-        "retainer",
+        "outfit",
         "inventory",
-        "qol"
+        "collection"
     ],
     "CategoryTags": [
         "utility"
     ],
-    "AcceptsFeedback": true,
-    "RepoUrl": "https://github.com/EY4O/a_realm_reorganized"
+    "AcceptsFeedback": false,
+    "RepoUrl": "https://github.com/EY4O/ARealmReorganizedPlus",
+    "IconUrl": "https://xiv.eternalpose.io/assets/arealmreorganizedplus-icon.png"
 }

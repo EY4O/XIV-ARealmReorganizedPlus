@@ -152,6 +152,15 @@ internal static class Theme
         return ImGuiComponents.IconButton(id, icon);
     }
 
+    // A link to another service, in that service's own colour, with or without the theme.
+    public static bool BrandButton(FontAwesomeIcon icon, string text, uint rgb)
+    {
+        var fill = Rgb(rgb);
+        var dark = 0.2126f * fill.X + 0.7152f * fill.Y + 0.0722f * fill.Z <= 0.5f;
+        using var colors = Filled(fill, dark ? White : Rgb(0x1E1606), true);
+        return ImGuiComponents.IconButtonWithText(icon, text);
+    }
+
     private static ImRaii.ColorDisposable DangerColors() => On
         ? Filled(DangerFill, White, true)
         : ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudRed);
