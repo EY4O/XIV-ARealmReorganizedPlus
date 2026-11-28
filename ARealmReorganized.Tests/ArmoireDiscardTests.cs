@@ -16,6 +16,10 @@ public class ArmoireDiscardTests
         public readonly List<int> MenusOpened = [];
         public DiscardEntry MenuOffers = DiscardEntry.Available;
         public string? DialogText;
+
+        // The fixed words of the discard question on a client that is not English, or
+        // null for the English client.
+        public IReadOnlyList<string>? QuestionWords;
         public int MenusClosed;
         public int YesPresses;
         public int NoPresses;
@@ -56,6 +60,11 @@ public class ArmoireDiscardTests
 
         public string? ConfirmDialogText =>
             dialogFor == null ? null : DialogText ?? $"Discard the {ItemSingular(dialogFor.ItemId)}?";
+
+        public bool AsksToDiscard(string dialogText) =>
+            QuestionWords == null
+                ? dialogText.Contains("discard", StringComparison.OrdinalIgnoreCase)
+                : ConfirmText.Says(dialogText, QuestionWords);
 
         public bool PressYes()
         {
@@ -180,6 +189,39 @@ public class ArmoireDiscardTests
         var rig = new Rig();
         var pick = rig.Carry(101);
         rig.Game.DialogText = "Sell the pair of item 101 for 12 gil?";
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.Equal(0, rig.Game.YesPresses);
+        Assert.Equal(1, rig.Game.NoPresses);
+        Assert.True(rig.Halt.IsHalted);
+        Assert.True(rig.Game.SlotHolds(pick.Item));
+    }
+
+    [Fact]
+    public void OnAnotherLanguageTheQuestionIsReadByTheGamesOwnFixedWords()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.QuestionWords = ["wegwerfen?"];
+        rig.Game.DialogText = "pair of item 101 wegwerfen?";
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.Equal(1, rig.Game.YesPresses);
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Empty(rig.Game.Slots);
+    }
+
+    [Fact]
+    public void OnAnotherLanguageADifferentQuestionAboutTheSameItemIsAnsweredNo()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.QuestionWords = ["wegwerfen?"];
+        rig.Game.DialogText = "pair of item 101 verkaufen?";
 
         rig.Start(pick);
         rig.RunToEnd();

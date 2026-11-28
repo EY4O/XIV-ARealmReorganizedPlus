@@ -42,6 +42,10 @@ public interface IDiscardActions
     // The text of the game's Yes/No dialog while one is open and ready, else null.
     string? ConfirmDialogText { get; }
 
+    // True when that text asks to discard something. The English client says so with the
+    // word "discard". Another client is asked through the game's own text table.
+    bool AsksToDiscard(string dialogText) => dialogText.Contains("discard", StringComparison.OrdinalIgnoreCase);
+
     // Presses the dialog's own button. False when it could not be pressed, in which case
     // nothing was sent.
     bool PressYes();
@@ -65,9 +69,6 @@ public interface IDiscardActions
 public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer, ActionLog log)
 {
     public const string Action = "Discard";
-
-    // The word the game's confirmation must carry, as the English client writes it.
-    private const string DiscardWord = "discard";
 
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(15);
@@ -152,7 +153,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
         var text = game.ConfirmDialogText;
         if (text == null) return StepResult.Wait;
 
-        var asksToDiscard = text.Contains(DiscardWord, StringComparison.OrdinalIgnoreCase);
+        var asksToDiscard = game.AsksToDiscard(text);
         var namesItem = ArmoireStoreBatch.Mentions(text, name) || ArmoireStoreBatch.Mentions(text, game.ItemSingular(item.ItemId));
         if (!asksToDiscard || !namesItem)
             throw Refused(

@@ -4,6 +4,7 @@ using System.Numerics;
 using ARealmReorganized.Automation.Engine;
 using ARealmReorganized.Services;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
@@ -38,6 +39,7 @@ public sealed class ConfigWindow : ThemedWindow
         var changed = DrawLimits();
         changed |= DrawPace();
         changed |= DrawRoom();
+        DrawKeepList();
         DrawStopHotkey();
         changed |= DrawInterface();
         if (changed) plugin.Config.Save();
@@ -116,6 +118,46 @@ public sealed class ConfigWindow : ThemedWindow
                 c.OpenWindowsAutomatically = on;
                 return true;
             });
+    }
+
+    // What the player locked with the lock buttons of the main window, and the way to
+    // unlock an item that no tab lists any more. A change is saved at once.
+    private void DrawKeepList()
+    {
+        var keep = plugin.Keep;
+        Theme.Section($"Keep list ({keep.Count})");
+        MainWindow.TextDisabledWrapped(
+            "No batch and no plan moves or discards these items. To add one, click the lock at the end of its row " +
+            "in the main window.");
+        if (keep.Count == 0) return;
+
+        var frozen = plugin.MainWindow.KeepFrozen;
+        uint removed = 0;
+        var height = Math.Min(keep.Count, 6) * ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().WindowPadding.Y * 2;
+        using (var list = ImRaii.Child("##keepList", new Vector2(0, height), true))
+        {
+            if (list)
+            {
+                var entries = keep.Items
+                    .Select(id => (Id: id, Name: plugin.MainWindow.ResolveItemName(id)))
+                    .OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                foreach (var (id, name) in entries)
+                {
+                    using (ImRaii.Disabled(frozen))
+                    {
+                        if (ImGuiComponents.IconButton($"unkeep{id}", FontAwesomeIcon.Times)) removed = id;
+                    }
+                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip(frozen
+                            ? "The keep list is locked while a run or a plan is active."
+                            : "Take this item off the keep list.");
+                    ImGui.SameLine();
+                    ImGui.TextUnformatted(name);
+                }
+            }
+        }
+        if (removed != 0 && keep.Remove(removed)) plugin.MainWindow.KeepChanged();
     }
 
     private void DrawStopHotkey()

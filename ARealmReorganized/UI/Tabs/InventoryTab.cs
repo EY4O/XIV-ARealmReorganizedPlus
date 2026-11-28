@@ -84,25 +84,29 @@ internal sealed class InventoryTab
     // The tick that puts this item in the batch, its name, and what storing it would cost.
     private void DrawStoreCandidate(StoreCandidate candidate)
     {
+        using var wrap = MainWindow.RowWrap();
         var key = candidate.Item.Key;
+        var kept = main.IsKept(candidate.Item.ItemId);
         var picked = main.IsStorePicked(key);
-        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.Disabled(main.BatchLocked || kept))
         {
             if (ImGui.Checkbox($"##store{key}", ref picked)) main.SetStorePicked(key, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(candidate.Note.Length == 0
-                ? "Ticked items are stored in the armoire."
+            ImGui.SetTooltip(kept ? "On your keep list. Take it off the list with the lock at the end of the row."
+                : candidate.Note.Length == 0 ? "Ticked items are stored in the armoire."
                 : $"{candidate.Note}\nNot ticked by default.");
 
         ImGui.SameLine();
         ImGui.TextUnformatted(main.ResolveItemName(candidate.Item.ItemId));
         main.TryOnOnRightClick(candidate.Item.ItemId);
-        if (candidate.Note.Length == 0) return;
-
-        ImGui.SameLine();
-        using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
-        using (ImRaii.TextWrapPos(0f))
-            ImGui.TextUnformatted(candidate.Note);
+        if (kept) MainWindow.DrawKeptMark();
+        if (candidate.Note.Length > 0)
+        {
+            ImGui.SameLine();
+            using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
+                ImGui.TextUnformatted(candidate.Note);
+        }
+        main.DrawKeepButton(candidate.Item.ItemId, $"store{key}");
     }
 }

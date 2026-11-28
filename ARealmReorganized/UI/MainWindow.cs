@@ -38,30 +38,30 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     // The dresser copies offered for the duplicates batch, and the ticked ones by slot.
     private readonly Dictionary<ushort, RestoreCandidate> restoreCandidateBySlot = new();
-    private readonly PickList<RestoreCandidate, ushort> restorePicks = new(c => c.SlotIndex, c => c.SelectedByDefault);
+    private readonly PickList<RestoreCandidate, ushort> restorePicks;
 
     // The carried copies of items the armoire already holds that can be discarded, by
     // item, the ticked ones by bag slot, and why the other items must stay.
     private readonly Dictionary<uint, List<DiscardCandidate>> discardCandidatesByItem = new();
     private IReadOnlyDictionary<uint, string> discardKept = new Dictionary<uint, string>();
-    private readonly PickList<DiscardCandidate, int> discardPicks = new(c => c.Item.Key, c => c.SelectedByDefault);
+    private readonly PickList<DiscardCandidate, int> discardPicks;
 
     // The carried copies offered for the armoire batch, and the ticked ones by bag slot.
-    private readonly PickList<StoreCandidate, int> storePicks = new(c => c.Item.Key, c => c.SelectedByDefault);
+    private readonly PickList<StoreCandidate, int> storePicks;
 
     // The dresser copies offered for the move to the armoire, by item, and the ticked slots.
     private readonly Dictionary<uint, RestoreCandidate> transferCandidateByItem = new();
-    private readonly PickList<RestoreCandidate, ushort> transferPicks = new(c => c.SlotIndex, c => c.SelectedByDefault);
+    private readonly PickList<RestoreCandidate, ushort> transferPicks;
 
     // The outfits the armoire can replace, by outfit item, and the ticked ones by dresser slot.
     private readonly Dictionary<uint, OutfitCandidate> outfitCandidateBySet = new();
-    private readonly PickList<OutfitCandidate, ushort> outfitPicks = new(c => c.DresserSlot, c => c.SelectedByDefault);
+    private readonly PickList<OutfitCandidate, ushort> outfitPicks;
 
     // Which batch the open tab offers, for the footer drawn after it.
     private enum BatchKind { None, Transfer, Regroup, Duplicates, Store }
 
     // The sets that can be regrouped into outfits, and the ticked ones by set item id.
-    private readonly PickList<SetCandidate, uint> setPicks = new(c => c.SetItemId, c => c.SelectedByDefault);
+    private readonly PickList<SetCandidate, uint> setPicks;
     private BatchKind openBatch;
     private bool rescanRequested;
 
@@ -82,6 +82,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         this.plugin = plugin;
         Size = new Vector2(720, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
+
+        // Every list asks the keep list what is locked, so a kept item has no tick in any tab.
+        var keep = plugin.Keep;
+        restorePicks = new(c => c.SlotIndex, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
+        discardPicks = new(c => c.Item.Key, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
+        storePicks = new(c => c.Item.Key, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
+        transferPicks = new(c => c.SlotIndex, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
+        outfitPicks = new(c => c.DresserSlot, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
+        setPicks = new(c => c.SetItemId, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
 
         armoireTab = new ArmoireTab(this);
         compressTab = new CompressTab(this);
@@ -150,20 +159,20 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal int TransferListed => storableCandidates.Count + outfitPicks.Candidates.Sum(o => o.Spare);
 
     internal int TransferMovable =>
-        Math.Min(TransferListed, transferPicks.Candidates.Count + outfitPicks.Candidates.Sum(o => o.Pieces.Count));
+        Math.Min(TransferListed, transferPicks.Open.Count + outfitPicks.Open.Sum(o => o.Pieces.Count));
 
     internal int SetsListed => Math.Max(setGroups.Count, setPicks.Candidates.Count);
-    internal int SetsMovable => setPicks.Candidates.Count;
+    internal int SetsMovable => setPicks.Open.Count;
 
     internal int DuplicatesListed => duplicates.MultipleCopies.Count + duplicates.ArmoireRedundant.Count;
 
     // Items with at least one copy that has a tick, to take out or to discard.
     internal int DuplicatesMovable => Math.Min(
         DuplicatesListed,
-        restorePicks.Candidates.Select(c => c.ItemId).Concat(discardPicks.Candidates.Select(c => c.Item.ItemId)).Distinct().Count());
+        restorePicks.Open.Select(c => c.ItemId).Concat(discardPicks.Open.Select(c => c.Item.ItemId)).Distinct().Count());
 
     internal int StoreListed => Math.Max(inventoryStorable.Count, storePicks.Candidates.Count);
-    internal int StoreMovable => storePicks.Candidates.Count;
+    internal int StoreMovable => storePicks.Open.Count;
 
     internal IReadOnlyList<SetCandidate> SetCandidates => setPicks.Candidates;
     internal bool IsSetPicked(uint setItemId) => setPicks.IsPicked(setItemId);
@@ -180,7 +189,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // The Dresser to Armoire tab has two kinds of tick, loose copies and whole outfits,
     // and these buttons set both.
     internal void DrawTransferPickControls() => DrawPickControls(
-        "transfer", transferPicks.Count + outfitPicks.Count, transferPicks.Candidates.Count + outfitPicks.Candidates.Count,
+        "transfer", transferPicks.Count + outfitPicks.Count, transferPicks.Open.Count + outfitPicks.Open.Count,
         all: () =>
         {
             transferPicks.All();
@@ -200,7 +209,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // The Duplicates tab has two kinds of tick, dresser copies to take out and carried
     // copies to discard, and these buttons set both.
     internal void DrawRestorePickControls() => DrawPickControls(
-        "restore", restorePicks.Count + discardPicks.Count, restorePicks.Candidates.Count + discardPicks.Candidates.Count,
+        "restore", restorePicks.Count + discardPicks.Count, restorePicks.Open.Count + discardPicks.Open.Count,
         all: () =>
         {
             restorePicks.All();
@@ -218,10 +227,10 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         });
 
     internal void DrawSetPickControls() => DrawPickControls(
-        "sets", setPicks.Count, setPicks.Candidates.Count, setPicks.All, setPicks.None, setPicks.Defaults);
+        "sets", setPicks.Count, setPicks.Open.Count, setPicks.All, setPicks.None, setPicks.Defaults);
 
     internal void DrawStorePickControls() => DrawPickControls(
-        "store", storePicks.Count, storePicks.Candidates.Count, storePicks.All, storePicks.None, storePicks.Defaults);
+        "store", storePicks.Count, storePicks.Open.Count, storePicks.All, storePicks.None, storePicks.Defaults);
 
     // Check all takes everything, notes or not; Defaults goes back to what the scan
     // ticked, which is only what is safe to move. The count on the right is what the
@@ -234,7 +243,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         {
             if (ImGui.Button($"Check all##{id}")) all();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Tick every item in this tab, also the ones with a note. Read the notes before you start.");
+                ImGui.SetTooltip(
+                    "Tick every item in this tab, also the ones with a note. Read the notes before you start.\n" +
+                    "Items on your keep list get no tick.");
             ImGui.SameLine();
             if (ImGui.Button($"Uncheck all##{id}")) none();
             ImGui.SameLine();
@@ -261,10 +272,80 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // between two of its stages. Game thread only, with no run active.
     internal void ScanNow() => RunScan();
 
-    // The full lists of the last scan, ticked or not, for the tidy plan.
-    internal IReadOnlyList<RestoreCandidate> TransferCandidates => transferPicks.Candidates;
-    internal IReadOnlyList<RestoreCandidate> RestoreCandidates => restorePicks.Candidates;
-    internal IReadOnlyList<DiscardCandidate> DiscardCandidates => discardPicks.Candidates;
+    // The lists of the last scan that a plan may take from, ticked or not: everything but
+    // what the keep list locks.
+    internal IReadOnlyList<RestoreCandidate> TransferCandidates => transferPicks.Open;
+    internal IReadOnlyList<RestoreCandidate> RestoreCandidates => restorePicks.Open;
+    internal IReadOnlyList<DiscardCandidate> DiscardCandidates => discardPicks.Open;
+    internal IReadOnlyList<OutfitCandidate> OpenOutfitCandidates => outfitPicks.Open;
+    internal IReadOnlyList<StoreCandidate> OpenStoreCandidates => storePicks.Open;
+    internal IReadOnlyList<SetCandidate> OpenSetCandidates => setPicks.Open;
+
+    // ---------------------------------------------------------------- the keep list
+
+    // The lock buttons are frozen while a run, a plan or a dresser to armoire move works
+    // from a list that was approved with the locks of that moment.
+    internal bool KeepFrozen => BatchLocked || plugin.TransferPlan != null || plugin.PendingArmoireCount > 0;
+
+    internal bool IsKept(uint itemId) => plugin.Keep.Holds(itemId);
+
+    // The kept piece that locks this outfit or set, or 0.
+    internal uint KeptPieceOf(OutfitCandidate outfit) => KeepRules.KeptPiece(plugin.Keep, outfit);
+    internal uint KeptPieceOf(SetCandidate set) => KeepRules.KeptPiece(plugin.Keep, set);
+
+    // Call after the keep list changed, from here or from the settings window.
+    internal void KeepChanged()
+    {
+        restorePicks.Relock();
+        discardPicks.Relock();
+        storePicks.Relock();
+        transferPicks.Relock();
+        outfitPicks.Relock();
+        setPicks.Relock();
+        plugin.Config.Save();
+    }
+
+    private static float KeepButtonWidth => ImGui.GetFrameHeight();
+
+    // Call at the start of a row that ends with a lock button: the row's text then wraps
+    // before the button, not under it.
+    internal static IDisposable RowWrap() =>
+        ImRaii.TextWrapPos(ImGui.GetWindowContentRegionMax().X - KeepButtonWidth - ImGui.GetStyle().ItemSpacing.X);
+
+    // The mark after the name of a kept item.
+    internal static void DrawKeptMark()
+    {
+        ImGui.SameLine();
+        ImGui.TextColored(Theme.Info, "Kept by you");
+    }
+
+    // The lock button at the end of a row. A click puts the item on the keep list or takes
+    // it off. heldBy names the kept piece that locks a whole outfit or set; such a row
+    // shows a closed lock that does nothing, since the lock is on that piece.
+    internal void DrawKeepButton(uint itemId, string rowId, uint heldBy = 0)
+    {
+        var kept = IsKept(itemId);
+        var closed = kept || heldBy != 0;
+
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), ImGui.GetWindowContentRegionMax().X - KeepButtonWidth));
+        using (ImRaii.Disabled(KeepFrozen || (heldBy != 0 && !kept)))
+        using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero))
+        using (ImRaii.PushColor(ImGuiCol.Text, closed ? Theme.Info : Theme.Muted))
+        {
+            if (ImGuiComponents.IconButton($"keep{rowId}", closed ? FontAwesomeIcon.Lock : FontAwesomeIcon.LockOpen))
+            {
+                plugin.Keep.Toggle(itemId);
+                KeepChanged();
+            }
+        }
+        if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+        ImGui.SetTooltip(
+            KeepFrozen ? "The keep list is locked while a run or a plan is active."
+            : kept ? "On your keep list: no batch moves or discards it. Click to take it off the list."
+            : heldBy != 0 ? $"Locked, because {ResolveItemName(heldBy)} is on your keep list."
+            : "Keep this: no batch and no plan moves or discards it.");
+    }
 
     // The outfit a dresser piece is folded into, 0 when it sits loose.
     internal uint OutfitOf(uint itemId) => outfitByPiece.GetValueOrDefault(itemId);
@@ -804,7 +885,8 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         }
         storableCandidates = plugin.Cabinet.ListStorable(snapshot);
         transferPicks.Load(DresserToArmoirePlan.Candidates(
-            snapshot, plugin.Cabinet.IsStorable, plugin.DresserActions.PlateItemIds()));
+            snapshot, plugin.Cabinet.IsStorable, plugin.DresserActions.PlateItemIds(),
+            plugin.DresserActions.CarriedUniquePlace));
         transferCandidateByItem.Clear();
         foreach (var candidate in transferPicks.Candidates)
             transferCandidateByItem[candidate.ItemId] = candidate;
@@ -824,7 +906,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         saddlebagAvailable = bags.SaddlebagAvailable;
         duplicates = DuplicateDetection.Find(
             snapshot, bagEntries, plugin.Config.CachedRetainers, plugin.Cabinet.IsAlreadyStored, ItemKinds.IsGear);
-        restorePicks.Load(DuplicateRestorePlan.Candidates(duplicates));
+        restorePicks.Load(DuplicateRestorePlan.Candidates(duplicates, plugin.DresserActions.CarriedUniquePlace));
         restoreCandidateBySlot.Clear();
         foreach (var candidate in restorePicks.Candidates)
             restoreCandidateBySlot[candidate.SlotIndex] = candidate;

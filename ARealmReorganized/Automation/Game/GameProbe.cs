@@ -428,6 +428,10 @@ internal sealed unsafe class GameProbe : IDisposable
             Write($"\"{english}\": {rows.Count} rows in the text table ({string.Join(", ", rows.Take(8))}); " +
                   $"shown as: {string.Join(" | ", GameText.Variants(english))}");
         }
+
+        var question = GameText.FixedWords("Discard ?");
+        Write($"discard question \"Discard <item>?\": {question.Count} rows in the text table; fixed words: " +
+              string.Join(" / ", question.Select(words => string.Join(" ... ", words))));
     }
 
     private void DumpConditions()

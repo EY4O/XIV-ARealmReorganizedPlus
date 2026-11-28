@@ -211,12 +211,17 @@ internal sealed unsafe class DresserActions : IDresserActions
         return row is not null && row.Value.IsUnique;
     }
 
-    public bool AlreadyCarriesUnique(uint itemId)
+    public bool AlreadyCarriesUnique(uint itemId) => CarriedUniquePlace(itemId) != null;
+
+    // Where the player carries a copy of this unique item, in words that follow "in":
+    // "your bags". Null when the item is not unique, or no copy is carried where the
+    // plugin can see.
+    public string? CarriedUniquePlace(uint itemId)
     {
-        if (!IsUnique(itemId)) return false;
+        if (!IsUnique(itemId)) return null;
 
         var manager = InventoryManager.Instance();
-        if (manager == null) return false;
+        if (manager == null) return null;
         foreach (var type in CarriedContainers)
         {
             var container = manager->GetInventoryContainer(type);
@@ -224,11 +229,21 @@ internal sealed unsafe class DresserActions : IDresserActions
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);
-                if (slot != null && slot->ItemId == itemId) return true;
+                if (slot != null && slot->ItemId == itemId) return PlaceOf(type);
             }
         }
-        return false;
+        return null;
     }
+
+    private static string PlaceOf(InventoryType type) => type switch
+    {
+        InventoryType.Inventory1 or InventoryType.Inventory2 or InventoryType.Inventory3 or InventoryType.Inventory4
+            => "your bags",
+        InventoryType.EquippedItems => "your equipped gear",
+        InventoryType.SaddleBag1 or InventoryType.SaddleBag2
+            or InventoryType.PremiumSaddleBag1 or InventoryType.PremiumSaddleBag2 => "the saddlebag",
+        _ => "the Armoury Chest",
+    };
 
     public bool Restore(ushort slot)
     {

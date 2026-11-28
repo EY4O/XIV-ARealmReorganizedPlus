@@ -49,6 +49,10 @@ public sealed class Configuration : IPluginConfiguration
     // The outfits the player marked in the Collection window as the ones to go after.
     public HashSet<uint> WishedOutfits { get; set; } = new();
 
+    // The items the player locked: no batch moves or discards them. Read and changed
+    // through Logic.KeepList.
+    public HashSet<uint> KeptItems { get; set; } = new();
+
     // A window says how a run or a plan went, once it has ended.
     public bool ShowRunSummary { get; set; } = true;
 

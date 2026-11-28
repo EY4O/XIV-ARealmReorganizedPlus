@@ -60,29 +60,35 @@ internal sealed class CompressTab
 
     private void DrawRegroupCandidate(SetCandidate candidate)
     {
+        using var wrap = MainWindow.RowWrap();
+        var heldBy = main.KeptPieceOf(candidate);
+        var kept = main.IsKept(candidate.SetItemId) || heldBy != 0;
         var picked = main.IsSetPicked(candidate.SetItemId);
-        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.Disabled(main.BatchLocked || kept))
         {
             if (ImGui.Checkbox($"##set{candidate.SetItemId}", ref picked)) main.SetSetPicked(candidate.SetItemId, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Ticked sets are stored as an outfit. Loose dresser pieces come out to your inventory first.");
+            ImGui.SetTooltip(kept
+                ? "On your keep list, or one of its pieces is. The set stays as it is."
+                : "Ticked sets are stored as an outfit. Loose dresser pieces come out to your inventory first.");
 
         ImGui.SameLine();
         ImGui.TextUnformatted(candidate.Name);
         main.TryOnSetOnRightClick(candidate.SetItemId);
+        if (kept) MainWindow.DrawKeptMark();
         ImGui.SameLine();
         var summary = SummaryOf(candidate);
         if (candidate.DyedPieces > 0)
         {
             using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
-            using (ImRaii.TextWrapPos(0f))
                 ImGui.TextUnformatted(summary);
         }
         else
         {
             MainWindow.TextDisabledWrapped(summary);
         }
+        main.DrawKeepButton(candidate.SetItemId, $"set{candidate.SetItemId}", heldBy);
     }
 
     private static string SummaryOf(SetCandidate set) => Plugin.DescribeSet(set);

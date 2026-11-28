@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using ARealmReorganized.Automation.Batches;
+using Dalamud.Game;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using LuminaItem = Lumina.Excel.Sheets.Item;
@@ -88,6 +91,39 @@ internal sealed unsafe class DiscardActions : IDiscardActions
     public void CloseItemMenu() => ItemMenu.Close();
 
     public string? ConfirmDialogText => armoire.ConfirmDialogText;
+
+    // The game's discard question as the English client writes it, with the item's name
+    // left out: "Discard <item>?".
+    private const string DiscardQuestion = "Discard ?";
+
+    private static bool IsEnglish => Service.ClientState.ClientLanguage == ClientLanguage.English;
+
+    // On the English client the question carries the word "discard", as every recording
+    // showed. On another client the same question is found through the game's text
+    // table: the fixed words of the rows that read "Discard <item>?" in English. That
+    // path was not tried on such a client.
+    public bool AsksToDiscard(string dialogText) =>
+        IsEnglish
+            ? dialogText.Contains("discard", StringComparison.OrdinalIgnoreCase)
+            : ConfirmText.SaysAny(dialogText, GameText.FixedWords(DiscardQuestion));
+
+    // Why the discard question cannot be read on this client, or null when it can.
+    public string? ConfirmationBlocker =>
+        IsEnglish || GameText.FixedWords(DiscardQuestion).Count > 0
+            ? null
+            : "The plugin did not find the game's discard question in this client's language, so it cannot read " +
+              "the confirmation. Nothing is discarded.";
+
+    // For the log: what the game's text table has for the discard question.
+    public string DescribeDiscardQuestion()
+    {
+        var rows = GameText.FixedWords(DiscardQuestion);
+        return rows.Count == 0
+            ? $"Client language {Service.ClientState.ClientLanguage}. The game's text table has no row for the discard question."
+            : $"Client language {Service.ClientState.ClientLanguage}. The game's text table has {rows.Count} " +
+              $"{(rows.Count == 1 ? "row" : "rows")} for the discard question, shown as: " +
+              string.Join(" / ", rows.Select(words => string.Join(" ... ", words))) + ".";
+    }
 
     public bool PressYes() => armoire.PressYes();
 

@@ -37,6 +37,10 @@ public sealed partial class Plugin : IDalamudPlugin
     public StopHotkeyWatcher Input { get; }
 
     public Configuration Config { get; }
+
+    // The items the player locked. No batch moves or discards them.
+    public KeepList Keep { get; }
+
     public WindowSystem Windows { get; } = new("ARealmReorganizedPlus");
     public MainWindow MainWindow { get; }
     public ConfigWindow ConfigWindow { get; }
@@ -90,6 +94,8 @@ public sealed partial class Plugin : IDalamudPlugin
         pi.Create<Service>();
 
         Config = Service.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Config.KeptItems ??= new HashSet<uint>();
+        Keep = new KeepList(Config.KeptItems);
         Theme.Use(Config);
         DresserActions = new DresserActions(Config);
 
@@ -815,7 +821,10 @@ public sealed partial class Plugin : IDalamudPlugin
             Start = () =>
             {
                 var batch = new ArmoireDiscardBatch(DiscardActions, Pacing, ActionLog);
-                return StartRun("Discard copies", WithRoomClosed(batch.Build(picks), needsArmoireList: true));
+                if (!StartRun("Discard copies", WithRoomClosed(batch.Build(picks), needsArmoireList: true))) return false;
+                // So that a saved log shows how the discard question is read on this client.
+                ActionLog.Record(ArmoireDiscardBatch.Action, "Text check", DiscardActions.DescribeDiscardQuestion());
+                return true;
             },
             StartLabel = "Discard",
             Destructive = true,
@@ -834,6 +843,7 @@ public sealed partial class Plugin : IDalamudPlugin
             "if it has a sell value, since the Grand Company may then take it in an Expert Delivery, or if a gear set uses it.";
         if (Halt.IsHalted) return new(info, caution, "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(info, caution, "Another run is active.");
+        if (DiscardActions.ConfirmationBlocker is { } unreadable) return new(info, caution, unreadable);
         if (!OpensWindows && DiscardActions.IsBusyWindowOpen)
             return new(info, caution, "Close the Glamour Dresser and the armoire first.");
         if (!DiscardActions.IsArmoireLoaded)

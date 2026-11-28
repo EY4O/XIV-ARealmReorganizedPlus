@@ -89,6 +89,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 - Moves are spaced by a random wait, one to two seconds unless you set it slower, and only one batch runs at a time. The wait cannot be set under one second.
 - Batches that fill your inventory keep bag slots free, 5 unless you change it, and end cleanly when they reach that limit.
 - Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour.
+- The lock at the end of a row puts that item on your **keep list**. No batch and no plan moves or discards a kept item: its row stays in the list with no tick and the text *Kept by you*. One kept piece locks its whole outfit or set, since an outfit comes apart, and a set goes in, as a whole. **Settings → Keep list** shows the list and takes items off it.
 </details>
 
 <details>
@@ -188,7 +189,7 @@ The game builds an outfit only from pieces you are carrying. So for each set the
 
 Only loose dresser copies are offered. A copy starts ticked when something else already covers the item: the armoire holds it, a dyed copy or an outfit in the dresser has it, or an earlier undyed copy stays. A dyed copy is never ticked by default.
 
-The game refuses to take out a unique item when you already hold one. The batch leaves that copy in the dresser, logs it, and carries on.
+The game refuses to take out a unique item when you already hold one. The scan sees that: such a copy has no tick, and its row says where you carry the other one. If you tick it anyway, the batch leaves that copy in the dresser, logs it, and carries on.
 </details>
 
 <details>
@@ -206,7 +207,7 @@ The armoire keeps one of each item forever, so a second copy in your bags only t
 
 A copy that fails a guard stays in your inventory, and the log says why. Copies inside an outfit, on a retainer or in the saddlebag are never offered. What is left to discard is gear with no sell value, which is mostly job gear the Calamity Salvager sells back.
 
-The menu entry is found by its text, looked up in the game's own text table on a client that is not English. The confirmation is different: the guard looks for the English word *discard* in it, on purpose, so on any other client the batch answers **No** and halts instead of discarding. This batch needs the English game client.
+On the English client the guard looks for the word *discard* in the confirmation. On any other client it looks the question up in the game's own text table and reads the confirmation by the fixed words of that language, and the menu entry is found the same way. When the table has no such text, the preview says so and nothing is discarded. The log's **Text check** line shows what the table gave. None of this is tested on a client that is not English.
 </details>
 
 <details>
@@ -230,9 +231,10 @@ The menu entry is found by its text. On a client that is not English the plugin 
 | `/arr resume` | Clears the halt. |
 | `/arr probe` | Starts or stops a read-only recording of the game's windows (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). |
 
-The settings window has four parts:
+The settings window has these parts:
 
 - **Limits** — **Free bag slots**, **Free Armoury Chest slots**, and **Glamour prisms to keep**.
+- **Keep list** — the items you locked, each with a button that takes it off the list.
 - **Pace** — the **Shortest** and **Longest wait between moves**, from one to five seconds.
 - **Stop** — a **Stop hotkey** that halts a run from the keyboard, even with the plugin's windows closed.
 - **Interface** — **Use the plugin theme**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.

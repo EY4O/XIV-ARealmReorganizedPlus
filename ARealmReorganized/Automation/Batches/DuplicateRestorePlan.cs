@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using ARealmReorganized.Logic;
@@ -26,26 +27,45 @@ public sealed record RestoreCandidate(
     public (ushort Slot, int Position) Key => (SlotIndex, OutfitPosition);
 }
 
+// What a row says about a unique item that the player also carries. The game does not
+// give up the dresser copy of such an item, so the scan says so before a batch asks.
+public static class UniqueCopy
+{
+    public static string Note(string place) =>
+        $"Unique item, and you carry a copy in {place}. The game keeps this copy in the dresser while you do.";
+}
+
 // Decides which dresser copies of a duplicated item are worth taking out.
 //
 // Only loose copies are offered; a piece folded into an outfit stays where it is. A dyed
 // copy is never ticked by default, since the dye is the reason to keep it. An undyed copy
 // is ticked when something else already covers the item: the armoire, a dyed copy, an
-// outfit, or an earlier undyed copy.
+// outfit, or an earlier undyed copy. No copy of a unique item is ticked while the player
+// carries one: the game would refuse it.
 public static class DuplicateRestorePlan
 {
-    public static IReadOnlyList<RestoreCandidate> Candidates(DuplicateDetection.Result duplicates)
+    // carriedUnique: where the player carries a copy of a unique item, or null.
+    public static IReadOnlyList<RestoreCandidate> Candidates(
+        DuplicateDetection.Result duplicates, Func<uint, string?>? carriedUnique = null)
     {
         var result = new List<RestoreCandidate>();
         foreach (var item in duplicates.ArmoireRedundant.Concat(duplicates.MultipleCopies))
-            AddCandidates(result, item);
+            AddCandidates(result, item, carriedUnique?.Invoke(item.ItemId));
         return result;
     }
 
-    private static void AddCandidates(List<RestoreCandidate> result, DuplicateDetection.DuplicatedItem item)
+    private static void AddCandidates(
+        List<RestoreCandidate> result, DuplicateDetection.DuplicatedItem item, string? carriedIn)
     {
         var loose = item.DresserCopies.Where(c => !c.IsInOutfit).OrderBy(c => c.SlotIndex).ToList();
         if (loose.Count == 0) return;
+
+        if (carriedIn != null)
+        {
+            foreach (var copy in loose)
+                result.Add(Candidate(item.ItemId, copy.SlotIndex, copy.Stain0, copy.Stain1, false, UniqueCopy.Note(carriedIn)));
+            return;
+        }
 
         var inOutfit = item.DresserCopies.Any(c => c.IsInOutfit);
         var hasDyedCopy = loose.Any(c => c.Stain0 != 0 || c.Stain1 != 0);

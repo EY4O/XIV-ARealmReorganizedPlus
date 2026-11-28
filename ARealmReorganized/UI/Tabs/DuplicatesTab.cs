@@ -71,6 +71,8 @@ internal sealed class DuplicatesTab
         // swatches, then the name. The first line also says where the rest live. Pieces
         // inside an outfit carry no dye and can't be taken out here, so they're only
         // named by outfit in that text.
+        using var wrap = MainWindow.RowWrap();
+        var kept = main.IsKept(item.ItemId);
         var name = main.ResolveItemName(item.ItemId);
         var locations = DescribeLocations(item);
         if (main.DiscardKeptReason(item.ItemId) is { } keptReason) locations += $". Kept: {keptReason}.";
@@ -78,7 +80,7 @@ internal sealed class DuplicatesTab
         foreach (var dresserCopy in item.DresserCopies)
         {
             if (dresserCopy.IsInOutfit) continue;
-            DrawPick(dresserCopy.SlotIndex);
+            DrawPick(dresserCopy.SlotIndex, kept);
             ImGui.SameLine();
             DrawDyeSwatch(dresserCopy.Stain0, dresserCopy.SlotIndex * 2);
             ImGui.SameLine(0, 2);
@@ -86,8 +88,10 @@ internal sealed class DuplicatesTab
             ImGui.SameLine(0, 6);
             ImGui.TextUnformatted(name);
             main.TryOnOnRightClick(item.ItemId);
+            if (kept) MainWindow.DrawKeptMark();
             ImGui.SameLine();
             MainWindow.TextDisabledWrapped(drewCopy ? "another dresser copy" : locations);
+            main.DrawKeepButton(item.ItemId, $"dupe{dresserCopy.SlotIndex}");
             drewCopy = true;
         }
 
@@ -95,15 +99,17 @@ internal sealed class DuplicatesTab
         // item: its own tick, drawn as a danger, then the name.
         foreach (var candidate in main.DiscardCandidatesFor(item.ItemId))
         {
-            DrawDiscardPick(candidate);
+            DrawDiscardPick(candidate, kept);
             ImGui.SameLine();
             ImGui.TextUnformatted(name);
             main.TryOnOnRightClick(item.ItemId);
+            if (kept) MainWindow.DrawKeptMark();
             ImGui.SameLine();
             var where = drewCopy
                 ? candidate.Item.Location == StoreLocation.Inventory ? "copy in your bags" : "copy in the Armoury Chest"
                 : locations;
             MainWindow.TextDisabledWrapped(candidate.Note.Length == 0 ? where : $"{where}. {candidate.Note}");
+            main.DrawKeepButton(item.ItemId, $"carried{candidate.Item.Key}");
             drewCopy = true;
         }
         if (drewCopy) return;
@@ -113,36 +119,42 @@ internal sealed class DuplicatesTab
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(name);
         main.TryOnOnRightClick(item.ItemId);
+        if (kept) MainWindow.DrawKeptMark();
         ImGui.SameLine();
         MainWindow.TextDisabledWrapped(locations);
+        main.DrawKeepButton(item.ItemId, $"listed{item.ItemId}");
     }
 
     // The tick that puts this dresser copy in the batch.
-    private void DrawPick(ushort slot)
+    private void DrawPick(ushort slot, bool kept)
     {
         var picked = main.IsRestorePicked(slot);
-        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.Disabled(main.BatchLocked || kept))
         {
             if (ImGui.Checkbox($"##pick{slot}", ref picked)) main.SetRestorePicked(slot, picked);
         }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && main.RestoreCandidateAt(slot) is { } candidate)
+        if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+        if (kept)
+            ImGui.SetTooltip("On your keep list. Take it off the list with the lock at the end of the row.");
+        else if (main.RestoreCandidateAt(slot) is { } candidate)
             ImGui.SetTooltip($"{candidate.Note}\nTicked copies move from the dresser to your inventory.");
     }
 
     // The tick that puts this carried copy in the discard batch.
-    private void DrawDiscardPick(DiscardCandidate candidate)
+    private void DrawDiscardPick(DiscardCandidate candidate, bool kept)
     {
         var key = candidate.Item.Key;
         var picked = main.IsDiscardPicked(key);
-        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.Disabled(main.BatchLocked || kept))
         using (ImRaii.PushColor(ImGuiCol.CheckMark, Theme.Danger))
         {
             if (ImGui.Checkbox($"##discard{key}", ref picked)) main.SetDiscardPicked(key, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(
-                "Ticked copies are discarded from your inventory. The armoire keeps its own copy.\n" +
-                "A discard is permanent. Nothing is discarded until you approve the preview.");
+            ImGui.SetTooltip(kept
+                ? "On your keep list. Take it off the list with the lock at the end of the row."
+                : "Ticked copies are discarded from your inventory. The armoire keeps its own copy.\n" +
+                  "A discard is permanent. Nothing is discarded until you approve the preview.");
     }
 
     private string DescribeLocations(DuplicateDetection.DuplicatedItem item)

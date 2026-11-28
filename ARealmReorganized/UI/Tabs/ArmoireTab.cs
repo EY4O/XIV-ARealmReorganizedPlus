@@ -21,6 +21,8 @@ internal sealed class ArmoireTab
     // outfit has none: the outfit already takes one slot, so it is listed and left alone.
     private void DrawItem(uint itemId)
     {
+        using var wrap = MainWindow.RowWrap();
+        var kept = main.IsKept(itemId);
         var candidate = main.TransferCandidateFor(itemId);
         if (candidate == null)
         {
@@ -28,61 +30,79 @@ internal sealed class ArmoireTab
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(main.ResolveItemName(itemId));
             main.TryOnOnRightClick(itemId);
+            if (kept) MainWindow.DrawKeptMark();
             var outfitId = main.OutfitOf(itemId);
-            if (outfitId == 0) return;
-            ImGui.SameLine();
-            MainWindow.TextDisabledWrapped(main.OutfitCandidateFor(outfitId) != null
-                ? $"in outfit {main.ResolveItemName(outfitId)}, moves when that outfit is ticked"
-                : $"in outfit {main.ResolveItemName(outfitId)}, stays there");
+            if (outfitId != 0)
+            {
+                ImGui.SameLine();
+                MainWindow.TextDisabledWrapped(
+                    kept ? $"in outfit {main.ResolveItemName(outfitId)}, which stays whole while this piece is kept"
+                    : main.OutfitCandidateFor(outfitId) != null
+                        ? $"in outfit {main.ResolveItemName(outfitId)}, moves when that outfit is ticked"
+                        : $"in outfit {main.ResolveItemName(outfitId)}, stays there");
+            }
+            main.DrawKeepButton(itemId, $"piece{itemId}");
             return;
         }
 
         var slot = candidate.SlotIndex;
         var picked = main.IsTransferPicked(slot);
-        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.Disabled(main.BatchLocked || kept))
         {
             if (ImGui.Checkbox($"##transfer{slot}", ref picked)) main.SetTransferPicked(slot, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Ticked items move from the dresser to your inventory, then into the armoire.");
+            ImGui.SetTooltip(kept
+                ? "On your keep list. Take it off the list with the lock at the end of the row."
+                : "Ticked items move from the dresser to your inventory, then into the armoire.");
 
         ImGui.SameLine();
         ImGui.TextUnformatted(main.ResolveItemName(itemId));
         main.TryOnOnRightClick(itemId);
-        if (candidate.Note.Length == 0) return;
-
-        ImGui.SameLine();
-        if (candidate.IsDyed)
+        if (kept) MainWindow.DrawKeptMark();
+        if (candidate.Note.Length > 0)
         {
-            using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
-            using (ImRaii.TextWrapPos(0f))
-                ImGui.TextUnformatted(candidate.Note);
+            ImGui.SameLine();
+            if (candidate.IsDyed)
+            {
+                using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
+                    ImGui.TextUnformatted(candidate.Note);
+            }
+            else
+            {
+                MainWindow.TextDisabledWrapped(candidate.Note);
+            }
         }
-        else
-        {
-            MainWindow.TextDisabledWrapped(candidate.Note);
-        }
+        main.DrawKeepButton(itemId, $"transfer{slot}");
     }
 
     // An outfit the armoire can replace gets one tick for all its pieces.
     private void DrawOutfit(OutfitCandidate outfit)
     {
+        using var wrap = MainWindow.RowWrap();
+        var heldBy = main.KeptPieceOf(outfit);
+        var kept = main.IsKept(outfit.SetItemId) || heldBy != 0;
         var picked = main.IsOutfitPicked(outfit.DresserSlot);
-        using (ImRaii.Disabled(main.BatchLocked))
+        using (ImRaii.Disabled(main.BatchLocked || kept))
         {
             if (ImGui.Checkbox($"##outfit{outfit.DresserSlot}", ref picked)) main.SetOutfitPicked(outfit.DresserSlot, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(
-                "A ticked outfit is taken apart: its pieces move to your inventory, then into the armoire.\n" +
-                "A piece the armoire holds already stays in your bags, for the Discard copies batch.");
+            ImGui.SetTooltip(kept
+                ? "On your keep list, or one of its pieces is. The outfit stays whole."
+                : "A ticked outfit is taken apart: its pieces move to your inventory, then into the armoire.\n" +
+                  "A piece the armoire holds already stays in your bags, for the Discard copies batch.");
 
         ImGui.SameLine();
         ImGui.TextUnformatted(outfit.Name);
         main.TryOnSetOnRightClick(outfit.SetItemId);
-        if (outfit.Note.Length == 0) return;
-        ImGui.SameLine();
-        MainWindow.TextDisabledWrapped(outfit.Note);
+        if (kept) MainWindow.DrawKeptMark();
+        if (outfit.Note.Length > 0)
+        {
+            ImGui.SameLine();
+            MainWindow.TextDisabledWrapped(outfit.Note);
+        }
+        main.DrawKeepButton(outfit.SetItemId, $"outfit{outfit.DresserSlot}", heldBy);
     }
 
     public void Draw()

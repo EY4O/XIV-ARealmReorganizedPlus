@@ -27,7 +27,8 @@ public sealed partial class Plugin
         new TidyPlan(),
         "Six stages run one after the other, each from a new scan: dresser to armoire, retrieve materia, " +
         "bags to armoire, duplicates out, discard copies, sets into outfits. Each stage takes every item " +
-        "in its list, but a gear set's items stay, and one copy of each duplicate stays in the dresser. " +
+        "in its list, but a gear set's items stay, items on your keep list stay, and one copy of each duplicate " +
+        "stays in the dresser. " +
         "The plugin opens and closes the dresser and the armoire. Nothing is discarded without a second " +
         "approval.");
 
@@ -41,7 +42,8 @@ public sealed partial class Plugin
             new TidyPlan("Store owned pieces", TidyPlan.IntoArmoire, pieces),
             "Three stages run one after the other, each from a new scan: dresser to armoire, retrieve materia, " +
             "bags to armoire. They take the pieces of the collection's outfits that you own outside the armoire. " +
-            "An outfit in the dresser is taken apart for its pieces. A gear set's items stay, and so do pieces on a " +
+            "An outfit in the dresser is taken apart for its pieces. A gear set's items stay, and so do items on your " +
+            "keep list and pieces on a " +
             "retainer or in the saddlebag. The plugin opens and closes the dresser and the armoire. Nothing is " +
             "discarded.");
     }
@@ -64,15 +66,15 @@ public sealed partial class Plugin
         }
 
         Stage(TidyStage.DresserToArmoire,
-            () => plan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OutfitCandidates)
+            () => plan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OpenOutfitCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed)).ToList(),
             "Loose pieces, and every outfit the armoire can replace, taken apart.");
         Stage(TidyStage.RetrieveMateria,
-            () => plan.MateriaPicks(MainWindow.StoreCandidates)
+            () => plan.MateriaPicks(MainWindow.OpenStoreCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), $"{p.Item.MateriaCount} materia", true)).ToList(),
             "Before the armoire strips it.");
         Stage(TidyStage.BagsToArmoire,
-            () => plan.StorePicks(MainWindow.StoreCandidates)
+            () => plan.StorePicks(MainWindow.OpenStoreCandidates)
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, !p.Item.IsSafe)).ToList(),
             "Also what the stages before it bring.");
         Stage(TidyStage.DuplicatesOut,
@@ -84,7 +86,7 @@ public sealed partial class Plugin
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, p.Note.Length > 0)).ToList(),
             "The plan stops here and shows the list of that moment for your approval.");
         Stage(TidyStage.SetsIntoOutfits,
-            () => plan.SetPicks(MainWindow.SetCandidates)
+            () => plan.SetPicks(MainWindow.OpenSetCandidates)
                 .Select(p => new PreviewRow(p.Name, DescribeSet(p), p.DyedPieces > 0)).ToList(),
             "From what is still loose in the dresser by then.");
 
@@ -204,19 +206,19 @@ public sealed partial class Plugin
         {
             case TidyStage.DresserToArmoire:
             {
-                var picks = plan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OutfitCandidates);
+                var picks = plan.TransferPicks(MainWindow.TransferCandidates, MainWindow.OpenOutfitCandidates);
                 if (picks.Count > 0) preview = PreviewDresserToArmoire(picks);
                 break;
             }
             case TidyStage.RetrieveMateria:
             {
-                var picks = plan.MateriaPicks(MainWindow.StoreCandidates);
+                var picks = plan.MateriaPicks(MainWindow.OpenStoreCandidates);
                 if (picks.Count > 0) preview = PreviewMateriaRetrieve(picks);
                 break;
             }
             case TidyStage.BagsToArmoire:
             {
-                var picks = plan.StorePicks(MainWindow.StoreCandidates);
+                var picks = plan.StorePicks(MainWindow.OpenStoreCandidates);
                 if (picks.Count > 0) preview = PreviewArmoireStore(picks);
                 break;
             }
@@ -235,7 +237,7 @@ public sealed partial class Plugin
             }
             default:
             {
-                var picks = plan.SetPicks(MainWindow.SetCandidates);
+                var picks = plan.SetPicks(MainWindow.OpenSetCandidates);
                 if (picks.Count > 0) preview = PreviewSetRegroup(picks);
                 break;
             }
