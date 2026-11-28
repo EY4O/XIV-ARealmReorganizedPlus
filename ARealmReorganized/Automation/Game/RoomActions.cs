@@ -131,8 +131,7 @@ internal sealed unsafe class RoomActions : IRoomActions
         for (var i = MenuFirstEntryIndex; i < values.Count; i++)
         {
             if (values[i] == null) break;
-            if (string.Equals(GameWindows.Text(values[i]), StoreEntryText, StringComparison.OrdinalIgnoreCase))
-                return i - MenuFirstEntryIndex;
+            if (GameText.Matches(GameWindows.Text(values[i]), StoreEntryText)) return i - MenuFirstEntryIndex;
         }
         return -1;
     }

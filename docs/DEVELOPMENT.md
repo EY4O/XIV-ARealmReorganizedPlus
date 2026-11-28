@@ -33,7 +33,8 @@ dotnet test ARealmReorganized.sln
 
 | Suite | Covers |
 |---|---|
-| `EngineTests` | Task runner, halt switch, pacer, log and the dry run |
+| `EngineTests` | Task runner, halt switch, pacer, log and a paced run |
+| `PickListTests` | The ticks of a tab: the scan's own, one at a time, and all at once |
 | `RunSummaryTests` | The summary of a run or a plan, read off its log lines: totals, a section per run or stage, and the items that did not go as asked |
 | `RunProgressTests` | Progress counted in items, the estimate of the time left and how it is worded |
 | `LimitsTests` | The player's limits and pace stay inside their safe ranges, whatever the config file holds |
@@ -59,7 +60,11 @@ The tests cannot start the game. Anything that touches it needs a manual check i
 
 Use it when a game patch changes a window and a batch starts to halt: do the action once by hand while recording, then compare the recording with what `Automation/Game` sends. The armoire's location and store messages, the outfit function's arguments, the materia path and the way the dresser and the armoire open and close were all read off such recordings.
 
-`/arr test` starts a dry run of eight steps that only waits and logs, to watch the pacing, the status and **STOP**.
+The start of a recording also says how many rows of the game's text table hold each menu text the plugin looks for (`Discard`, `Retrieve Materia`, `Store an item.`). A text with no row there can only be found on an English client.
+
+## Versions
+
+The version is in `ARealmReorganized/ARealmReorganized.csproj`. When it changes, add one line for it to the **Changelog** at the end of the README in the same commit: newest first, one plain sentence on what changed for the player.
 
 ## Keeping up with the original
 

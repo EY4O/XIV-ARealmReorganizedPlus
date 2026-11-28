@@ -1,4 +1,3 @@
-using ARealmReorganized.Automation;
 using ARealmReorganized.Automation.Engine;
 
 namespace ARealmReorganized.Tests;
@@ -385,7 +384,8 @@ public class ActionLogTests
     }
 }
 
-public class DryRunTests
+// A run of several paced steps, the shape every batch has.
+public class PacedRunTests
 {
     [Fact]
     public void EveryStepWaitsForThePacerAndLogsOnce()
@@ -395,7 +395,12 @@ public class DryRunTests
         var pacer = new ActionPacer(halt, () => 1000, () => time);
         var log = new ActionLog();
         var runner = new TaskRunner(halt);
-        runner.Start(DryRun.Build(pacer, log, count: 3));
+        runner.Start(Enumerable.Range(1, 3).Select(number => new RunStep($"Step {number}", () =>
+        {
+            if (!pacer.TryAcquire("Step")) return StepResult.Wait;
+            log.Record("Run", "Step done", "", $"Step {number} of 3");
+            return StepResult.Done;
+        }, TimeSpan.FromSeconds(30))));
 
         // Many frames pass inside one gap; only one step may go through in each.
         for (var frame = 0; frame < 50; frame++) runner.Tick();
@@ -411,6 +416,6 @@ public class DryRunTests
         Assert.Equal(3, log.Count);
         Assert.False(runner.Running);
         Assert.Equal("Complete", runner.Status);
-        Assert.Equal("Test step 3 of 3", log.Snapshot()[^1].Item);
+        Assert.Equal("Step 3 of 3", log.Snapshot()[^1].Item);
     }
 }

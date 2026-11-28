@@ -11,7 +11,7 @@
 
 A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorganized](https://github.com/Nepharyas/a_realm_reorganized). The original finds what you can clean up in the Glamour Dresser, the Armoire, your bags and your retainers, and lights it up in the game's windows. This fork adds the part that takes the time: it moves the items for you, in batches that you preview and approve. Type `/arr` in game to open it.
 
-> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. Some batches find a menu entry by its English text, so it needs the English game client.
+> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. It is tested on the English game client only.
 
 ---
 
@@ -119,7 +119,7 @@ With **Settings → Inn room → Open the dresser and the armoire** on, which is
 - It is built for an inn room, which is where the Glamour Dresser and the armoire stand together.
 - **Scan** uses it too: when the game has not loaded the dresser or the armoire in this session, a click on **Scan** opens it once, lets the game load it, closes it, and then scans. Out of reach, the scan runs at once with the data saved from last time.
 - The batches that need both closed, **Discard copies** and **Retrieve materia**, close them first.
-- The armoire's menu entry is found by its English text, so this needs the English game client.
+- The armoire's menu entry is found by its text. On a client that is not English the plugin looks the text up in the game's own text table, and falls back to the English text when the table does not have it. That lookup is not tested.
 
 Off, nothing is opened for you, and the batches wait for the window as before.
 </details>
@@ -186,7 +186,7 @@ The armoire keeps one of each item forever, so a second copy in your bags only t
 
 A copy that fails a guard stays in your inventory, and the log says why. Copies inside an outfit, on a retainer or in the saddlebag are never offered. What is left to discard is gear with no sell value, which is mostly job gear the Calamity Salvager sells back.
 
-The menu entry and the confirmation are found by their English text, so this batch needs the English game client.
+The menu entry is found by its text, looked up in the game's own text table on a client that is not English. The confirmation is different: the guard looks for the English word *discard* in it, on purpose, so on any other client the batch answers **No** and halts instead of discarding. This batch needs the English game client.
 </details>
 
 <details>
@@ -196,7 +196,7 @@ The armoire removes melded materia from anything stored in it. When a ticked ite
 
 **The game decides each retrieval, and a failure destroys that materia.** The success rate depends on the materia; the game showed 40% for a grade XII. The log records the materia and the game's success rate before each attempt, then whether it reached your bags or was lost.
 
-The menu entry is found by its English text, so this batch needs the English game client.
+The menu entry is found by its text. On a client that is not English the plugin looks the text up in the game's own text table; that lookup is not tested.
 </details>
 
 <details>
@@ -243,3 +243,12 @@ If A Realm Reorganized+ saves you an evening of dragging gear between windows, y
 ## 📄 License
 
 [AGPL-3.0](LICENSE)
+
+## 📜 Changelog
+
+<details>
+<summary><b>Every version, newest first</b></summary>
+
+- **1.0.0** — The first version of the fork: batches that move gear between the dresser, the armoire and your bags on one approval, a Tidy all plan, outfits, a guarded discard of spare copies, and a Collection window.
+
+</details>

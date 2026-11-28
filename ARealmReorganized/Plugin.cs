@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using ARealmReorganized.Automation;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Automation.Engine;
 using ARealmReorganized.Automation.Game;
@@ -194,9 +193,6 @@ public sealed partial class Plugin : IDalamudPlugin
             case "probe":
                 Probe.Toggle();
                 break;
-            case "test":
-                StartRun("Test run", DryRun.Build(Pacing, ActionLog), summarise: false);
-                break;
             default:
                 MainWindow.Toggle();
                 break;
@@ -351,8 +347,18 @@ public sealed partial class Plugin : IDalamudPlugin
         if (summaryStart is not { } start) return;
         if (Runner.Running || nextStage != PlanStage.None || Tidy != null) return;
         summaryStart = null;
-        if (!Config.ShowRunSummary) return;
-        RunSummaryWindow.Show(RunSummary.From(RunSummary.Since(ActionLog.Snapshot(), start)));
+
+        // Kept whether or not it is shown now, so the Log tab can bring it back.
+        LastSummary = RunSummary.From(RunSummary.Since(ActionLog.Snapshot(), start));
+        if (Config.ShowRunSummary) RunSummaryWindow.Show(LastSummary);
+    }
+
+    // The summary of the last run or plan of this session, or null when there was none.
+    public RunSummary? LastSummary { get; private set; }
+
+    public void ShowLastSummary()
+    {
+        if (LastSummary is { } summary) RunSummaryWindow.Show(summary);
     }
 
     // ---------------------------------------------------------------- the room's windows

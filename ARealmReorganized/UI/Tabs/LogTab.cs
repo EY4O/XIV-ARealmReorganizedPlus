@@ -31,6 +31,15 @@ internal sealed class LogTab
         ImGui.SameLine();
         if (ImGui.Button("Clear log")) plugin.ActionLog.Clear();
         ImGui.SameLine();
+        using (ImRaii.Disabled(plugin.LastSummary == null))
+        {
+            if (ImGui.Button("Last summary")) plugin.ShowLastSummary();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(plugin.LastSummary == null
+                ? "No run has ended in this session yet."
+                : "Open the summary of the last run or plan again.");
+        ImGui.SameLine();
         ImGui.TextDisabled($"{plugin.ActionLog.Count} entries (newest first, in memory only)");
 
         var entries = plugin.ActionLog.Snapshot().AsEnumerable().Reverse();

@@ -18,7 +18,8 @@ internal readonly record struct MenuEntry(bool MenuOpen, int Index, bool Disable
 //
 // The path was read off actions done by hand (the /arr probe recordings): the menu lists
 // its entries as text, choosing one sends (0, its position, 0), and cancelling sends
-// (0, -1, 0). Entries are found by their text, which is the English client's.
+// (0, -1, 0). Entries are found by their text: the English one the recordings showed, or
+// what the game's own text table has for it in the client's language (see GameText).
 internal static unsafe class ItemMenu
 {
     private const string Addon = "ContextMenu";
@@ -51,8 +52,7 @@ internal static unsafe class ItemMenu
 
         for (var entry = 0; entry < count && FirstEntryIndex + entry < values.Count; entry++)
         {
-            if (!string.Equals(GameWindows.Text(values[FirstEntryIndex + entry]), entryText, StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (!GameText.Matches(GameWindows.Text(values[FirstEntryIndex + entry]), entryText)) continue;
             var flagIndex = FirstEntryIndex + count + entry;
             var disabled = flagIndex < values.Count && values[flagIndex] is int flag && flag != 0;
             return new MenuEntry(true, entry, disabled);

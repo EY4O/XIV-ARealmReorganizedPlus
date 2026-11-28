@@ -1,4 +1,3 @@
-using ARealmReorganized.Automation;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Automation.Engine;
 
@@ -116,16 +115,6 @@ public class RunProgressTests
         Assert.Equal(text, RunProgress.TimeLeft(TimeSpan.FromSeconds(seconds)));
 
     // Each batch marks the last step of every item, so the count matches what was ticked.
-    [Fact]
-    public void TheDryRunCountsOneItemPerStep()
-    {
-        var halt = new HaltSwitch();
-        var runner = new TaskRunner(halt);
-        runner.Start(DryRun.Build(new ActionPacer(halt, () => 1000), new ActionLog(), count: 6));
-
-        Assert.Equal(6, runner.TotalItems);
-    }
-
     [Fact]
     public void TheMateriaBatchCountsOneItemPerMateria()
     {

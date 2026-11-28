@@ -37,37 +37,31 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private bool hasScanned;
 
     // The dresser copies offered for the duplicates batch, and the ticked ones by slot.
-    private IReadOnlyList<RestoreCandidate> restoreCandidates = Array.Empty<RestoreCandidate>();
     private readonly Dictionary<ushort, RestoreCandidate> restoreCandidateBySlot = new();
-    private readonly HashSet<ushort> restorePicks = new();
+    private readonly PickList<RestoreCandidate, ushort> restorePicks = new(c => c.SlotIndex, c => c.SelectedByDefault);
 
     // The carried copies of items the armoire already holds that can be discarded, by
     // item, the ticked ones by bag slot, and why the other items must stay.
-    private IReadOnlyList<DiscardCandidate> discardCandidates = Array.Empty<DiscardCandidate>();
     private readonly Dictionary<uint, List<DiscardCandidate>> discardCandidatesByItem = new();
     private IReadOnlyDictionary<uint, string> discardKept = new Dictionary<uint, string>();
-    private readonly HashSet<int> discardPicks = new();
+    private readonly PickList<DiscardCandidate, int> discardPicks = new(c => c.Item.Key, c => c.SelectedByDefault);
 
     // The carried copies offered for the armoire batch, and the ticked ones by bag slot.
-    private IReadOnlyList<StoreCandidate> storeCandidates = Array.Empty<StoreCandidate>();
-    private readonly HashSet<int> storePicks = new();
+    private readonly PickList<StoreCandidate, int> storePicks = new(c => c.Item.Key, c => c.SelectedByDefault);
 
     // The dresser copies offered for the move to the armoire, by item, and the ticked slots.
-    private IReadOnlyList<RestoreCandidate> transferCandidates = Array.Empty<RestoreCandidate>();
     private readonly Dictionary<uint, RestoreCandidate> transferCandidateByItem = new();
-    private readonly HashSet<ushort> transferPicks = new();
+    private readonly PickList<RestoreCandidate, ushort> transferPicks = new(c => c.SlotIndex, c => c.SelectedByDefault);
 
     // The outfits the armoire can replace, by outfit item, and the ticked ones by dresser slot.
-    private IReadOnlyList<OutfitCandidate> outfitCandidates = Array.Empty<OutfitCandidate>();
     private readonly Dictionary<uint, OutfitCandidate> outfitCandidateBySet = new();
-    private readonly HashSet<ushort> outfitPicks = new();
+    private readonly PickList<OutfitCandidate, ushort> outfitPicks = new(c => c.DresserSlot, c => c.SelectedByDefault);
 
     // Which batch the open tab offers, for the footer drawn after it.
     private enum BatchKind { None, Transfer, Regroup, Duplicates, Store }
 
     // The sets that can be regrouped into outfits, and the ticked ones by set item id.
-    private IReadOnlyList<SetCandidate> setCandidates = Array.Empty<SetCandidate>();
-    private readonly HashSet<uint> setPicks = new();
+    private readonly PickList<SetCandidate, uint> setPicks = new(c => c.SetItemId, c => c.SelectedByDefault);
     private BatchKind openBatch;
     private bool rescanRequested;
 
@@ -112,162 +106,122 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal bool BatchLocked => plugin.Runner.Running || plugin.Tidy != null;
 
     internal RestoreCandidate? RestoreCandidateAt(ushort slot) => restoreCandidateBySlot.GetValueOrDefault(slot);
-    internal bool IsRestorePicked(ushort slot) => restorePicks.Contains(slot);
+    internal bool IsRestorePicked(ushort slot) => restorePicks.IsPicked(slot);
 
-    internal void SetRestorePicked(ushort slot, bool picked)
-    {
-        if (picked) restorePicks.Add(slot);
-        else restorePicks.Remove(slot);
-    }
+    internal void SetRestorePicked(ushort slot, bool picked) => restorePicks.Set(slot, picked);
 
     internal IReadOnlyList<DiscardCandidate> DiscardCandidatesFor(uint itemId) =>
         discardCandidatesByItem.TryGetValue(itemId, out var copies) ? copies : Array.Empty<DiscardCandidate>();
 
     // Why the carried copies of this item cannot be discarded, or null.
     internal string? DiscardKeptReason(uint itemId) => discardKept.GetValueOrDefault(itemId);
-    internal bool IsDiscardPicked(int key) => discardPicks.Contains(key);
+    internal bool IsDiscardPicked(int key) => discardPicks.IsPicked(key);
 
-    internal void SetDiscardPicked(int key, bool picked)
-    {
-        if (picked) discardPicks.Add(key);
-        else discardPicks.Remove(key);
-    }
+    internal void SetDiscardPicked(int key, bool picked) => discardPicks.Set(key, picked);
 
     internal RestoreCandidate? TransferCandidateFor(uint itemId) => transferCandidateByItem.GetValueOrDefault(itemId);
-    internal bool IsTransferPicked(ushort slot) => transferPicks.Contains(slot);
+    internal bool IsTransferPicked(ushort slot) => transferPicks.IsPicked(slot);
 
-    internal void SetTransferPicked(ushort slot, bool picked)
-    {
-        if (picked) transferPicks.Add(slot);
-        else transferPicks.Remove(slot);
-    }
+    internal void SetTransferPicked(ushort slot, bool picked) => transferPicks.Set(slot, picked);
 
-    internal IReadOnlyList<OutfitCandidate> OutfitCandidates => outfitCandidates;
+    internal IReadOnlyList<OutfitCandidate> OutfitCandidates => outfitPicks.Candidates;
     internal OutfitCandidate? OutfitCandidateFor(uint outfitItemId) => outfitCandidateBySet.GetValueOrDefault(outfitItemId);
-    internal bool IsOutfitPicked(ushort slot) => outfitPicks.Contains(slot);
+    internal bool IsOutfitPicked(ushort slot) => outfitPicks.IsPicked(slot);
 
-    internal void SetOutfitPicked(ushort slot, bool picked)
-    {
-        if (picked) outfitPicks.Add(slot);
-        else outfitPicks.Remove(slot);
-    }
+    internal void SetOutfitPicked(ushort slot, bool picked) => outfitPicks.Set(slot, picked);
 
     // What the dresser to armoire batch would take as things stand: the ticked loose
     // copies, then the pieces of the ticked outfits, outfit by outfit.
     private List<RestoreCandidate> TransferSelection()
     {
-        var picks = transferCandidates.Where(c => transferPicks.Contains(c.SlotIndex)).ToList();
-        foreach (var outfit in outfitCandidates.Where(o => outfitPicks.Contains(o.DresserSlot)))
+        var picks = transferPicks.Picked;
+        foreach (var outfit in outfitPicks.Picked)
             picks.AddRange(OutfitToArmoirePlan.Pieces(outfit));
         return picks;
     }
 
     private int TransferSelectionCount =>
-        transferPicks.Count + outfitCandidates.Where(o => outfitPicks.Contains(o.DresserSlot)).Sum(o => o.Pieces.Count);
+        transferPicks.Count + outfitPicks.Picked.Sum(o => o.Pieces.Count);
 
     // --- the two numbers on a tab: what its batch can move, of what the tab lists ---
 
     // Every piece the tab lists: what the armoire can still take, and the spare pieces of
     // the outfits it can replace.
-    internal int TransferListed => storableCandidates.Count + outfitCandidates.Sum(o => o.Spare);
+    internal int TransferListed => storableCandidates.Count + outfitPicks.Candidates.Sum(o => o.Spare);
 
     internal int TransferMovable =>
-        Math.Min(TransferListed, transferCandidates.Count + outfitCandidates.Sum(o => o.Pieces.Count));
+        Math.Min(TransferListed, transferPicks.Candidates.Count + outfitPicks.Candidates.Sum(o => o.Pieces.Count));
 
-    internal int SetsListed => Math.Max(setGroups.Count, setCandidates.Count);
-    internal int SetsMovable => setCandidates.Count;
+    internal int SetsListed => Math.Max(setGroups.Count, setPicks.Candidates.Count);
+    internal int SetsMovable => setPicks.Candidates.Count;
 
     internal int DuplicatesListed => duplicates.MultipleCopies.Count + duplicates.ArmoireRedundant.Count;
 
     // Items with at least one copy that has a tick, to take out or to discard.
     internal int DuplicatesMovable => Math.Min(
         DuplicatesListed,
-        restoreCandidates.Select(c => c.ItemId).Concat(discardCandidates.Select(c => c.Item.ItemId)).Distinct().Count());
+        restorePicks.Candidates.Select(c => c.ItemId).Concat(discardPicks.Candidates.Select(c => c.Item.ItemId)).Distinct().Count());
 
-    internal int StoreListed => Math.Max(inventoryStorable.Count, storeCandidates.Count);
-    internal int StoreMovable => storeCandidates.Count;
+    internal int StoreListed => Math.Max(inventoryStorable.Count, storePicks.Candidates.Count);
+    internal int StoreMovable => storePicks.Candidates.Count;
 
-    internal IReadOnlyList<SetCandidate> SetCandidates => setCandidates;
-    internal bool IsSetPicked(uint setItemId) => setPicks.Contains(setItemId);
+    internal IReadOnlyList<SetCandidate> SetCandidates => setPicks.Candidates;
+    internal bool IsSetPicked(uint setItemId) => setPicks.IsPicked(setItemId);
 
-    internal void SetSetPicked(uint setItemId, bool picked)
-    {
-        if (picked) setPicks.Add(setItemId);
-        else setPicks.Remove(setItemId);
-    }
+    internal void SetSetPicked(uint setItemId, bool picked) => setPicks.Set(setItemId, picked);
 
-    internal IReadOnlyList<StoreCandidate> StoreCandidates => storeCandidates;
-    internal bool IsStorePicked(int key) => storePicks.Contains(key);
+    internal IReadOnlyList<StoreCandidate> StoreCandidates => storePicks.Candidates;
+    internal bool IsStorePicked(int key) => storePicks.IsPicked(key);
 
-    internal void SetStorePicked(int key, bool picked)
-    {
-        if (picked) storePicks.Add(key);
-        else storePicks.Remove(key);
-    }
+    internal void SetStorePicked(int key, bool picked) => storePicks.Set(key, picked);
 
     // --- ticking a whole list at once (drawn by the tabs above their lists) ---
 
     // The Dresser to Armoire tab has two kinds of tick, loose copies and whole outfits,
     // and these buttons set both.
     internal void DrawTransferPickControls() => DrawPickControls(
-        "transfer", transferPicks.Count + outfitPicks.Count, transferCandidates.Count + outfitCandidates.Count,
+        "transfer", transferPicks.Count + outfitPicks.Count, transferPicks.Candidates.Count + outfitPicks.Candidates.Count,
         all: () =>
         {
-            Repick(transferPicks, transferCandidates, c => c.SlotIndex, _ => true);
-            Repick(outfitPicks, outfitCandidates, c => c.DresserSlot, _ => true);
+            transferPicks.All();
+            outfitPicks.All();
         },
         none: () =>
         {
-            transferPicks.Clear();
-            outfitPicks.Clear();
+            transferPicks.None();
+            outfitPicks.None();
         },
         defaults: () =>
         {
-            Repick(transferPicks, transferCandidates, c => c.SlotIndex, c => c.SelectedByDefault);
-            Repick(outfitPicks, outfitCandidates, c => c.DresserSlot, c => c.SelectedByDefault);
+            transferPicks.Defaults();
+            outfitPicks.Defaults();
         });
 
     // The Duplicates tab has two kinds of tick, dresser copies to take out and carried
     // copies to discard, and these buttons set both.
     internal void DrawRestorePickControls() => DrawPickControls(
-        "restore", restorePicks.Count + discardPicks.Count, restoreCandidates.Count + discardCandidates.Count,
+        "restore", restorePicks.Count + discardPicks.Count, restorePicks.Candidates.Count + discardPicks.Candidates.Count,
         all: () =>
         {
-            Repick(restorePicks, restoreCandidates, c => c.SlotIndex, _ => true);
-            Repick(discardPicks, discardCandidates, c => c.Item.Key, _ => true);
+            restorePicks.All();
+            discardPicks.All();
         },
         none: () =>
         {
-            restorePicks.Clear();
-            discardPicks.Clear();
+            restorePicks.None();
+            discardPicks.None();
         },
         defaults: () =>
         {
-            Repick(restorePicks, restoreCandidates, c => c.SlotIndex, c => c.SelectedByDefault);
-            Repick(discardPicks, discardCandidates, c => c.Item.Key, c => c.SelectedByDefault);
+            restorePicks.Defaults();
+            discardPicks.Defaults();
         });
 
     internal void DrawSetPickControls() => DrawPickControls(
-        "sets", setPicks.Count, setCandidates.Count,
-        all: () => Repick(setPicks, setCandidates, c => c.SetItemId, _ => true),
-        none: setPicks.Clear,
-        defaults: () => Repick(setPicks, setCandidates, c => c.SetItemId, c => c.SelectedByDefault));
+        "sets", setPicks.Count, setPicks.Candidates.Count, setPicks.All, setPicks.None, setPicks.Defaults);
 
     internal void DrawStorePickControls() => DrawPickControls(
-        "store", storePicks.Count, storeCandidates.Count,
-        all: () => Repick(storePicks, storeCandidates, c => c.Item.Key, _ => true),
-        none: storePicks.Clear,
-        defaults: () => Repick(storePicks, storeCandidates, c => c.Item.Key, c => c.SelectedByDefault));
-
-    private static void Repick<TCandidate, TKey>(
-        HashSet<TKey> picks, IReadOnlyList<TCandidate> candidates, Func<TCandidate, TKey> key, Func<TCandidate, bool> wanted)
-    {
-        picks.Clear();
-        foreach (var candidate in candidates)
-        {
-            if (wanted(candidate)) picks.Add(key(candidate));
-        }
-    }
+        "store", storePicks.Count, storePicks.Candidates.Count, storePicks.All, storePicks.None, storePicks.Defaults);
 
     // Check all takes everything, notes or not; Defaults goes back to what the scan
     // ticked, which is only what is safe to move. The count on the right is what the
@@ -308,9 +262,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal void ScanNow() => RunScan();
 
     // The full lists of the last scan, ticked or not, for the tidy plan.
-    internal IReadOnlyList<RestoreCandidate> TransferCandidates => transferCandidates;
-    internal IReadOnlyList<RestoreCandidate> RestoreCandidates => restoreCandidates;
-    internal IReadOnlyList<DiscardCandidate> DiscardCandidates => discardCandidates;
+    internal IReadOnlyList<RestoreCandidate> TransferCandidates => transferPicks.Candidates;
+    internal IReadOnlyList<RestoreCandidate> RestoreCandidates => restorePicks.Candidates;
+    internal IReadOnlyList<DiscardCandidate> DiscardCandidates => discardPicks.Candidates;
 
     // The outfit a dresser piece is folded into, 0 when it sits loose.
     internal uint OutfitOf(uint itemId) => outfitByPiece.GetValueOrDefault(itemId);
@@ -421,7 +375,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(batchLabel).X + style.FramePadding.X * 2), 0);
         // Ticked items with materia can have it retrieved first, as a batch of its own.
         var materiaPicks = openBatch == BatchKind.Store && hasScanned
-            ? storeCandidates.Where(c => storePicks.Contains(c.Item.Key) && c.Item.MateriaCount > 0).ToList()
+            ? storePicks.Picked.Where(c => c.Item.MateriaCount > 0).ToList()
             : [];
         var materiaLabel = $"Retrieve materia ({materiaPicks.Count})";
         var materiaSize = new Vector2(
@@ -429,7 +383,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var showMateria = materiaPicks.Count > 0;
         // Ticked carried copies of items the armoire holds can be discarded, as a batch of its own.
         var discardList = openBatch == BatchKind.Duplicates && hasScanned
-            ? discardCandidates.Where(c => discardPicks.Contains(c.Item.Key)).ToList()
+            ? discardPicks.Picked
             : [];
         var discardLabel = $"Discard copies ({discardList.Count})";
         var discardSize = new Vector2(
@@ -524,10 +478,10 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private BatchPreview BuildPreview() => openBatch switch
     {
         BatchKind.Transfer => plugin.PreviewDresserToArmoire(TransferSelection()),
-        BatchKind.Regroup => plugin.PreviewSetRegroup(setCandidates.Where(c => setPicks.Contains(c.SetItemId)).ToList()),
+        BatchKind.Regroup => plugin.PreviewSetRegroup(setPicks.Picked),
         BatchKind.Duplicates => plugin.PreviewDuplicateRestore(
-            restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList()),
-        _ => plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList()),
+            restorePicks.Picked),
+        _ => plugin.PreviewArmoireStore(storePicks.Picked),
     };
 
     // Where a tidy plan is, shown under the status bar for as long as it is under way,
@@ -849,48 +803,31 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             if (piece.IsInOutfit) outfitByPiece.TryAdd(piece.ItemId, piece.OutfitItemId);
         }
         storableCandidates = plugin.Cabinet.ListStorable(snapshot);
-        transferCandidates = DresserToArmoirePlan.Candidates(
-            snapshot, plugin.Cabinet.IsStorable, plugin.DresserActions.PlateItemIds());
+        transferPicks.Load(DresserToArmoirePlan.Candidates(
+            snapshot, plugin.Cabinet.IsStorable, plugin.DresserActions.PlateItemIds()));
         transferCandidateByItem.Clear();
-        transferPicks.Clear();
-        foreach (var candidate in transferCandidates)
-        {
+        foreach (var candidate in transferPicks.Candidates)
             transferCandidateByItem[candidate.ItemId] = candidate;
-            if (candidate.SelectedByDefault) transferPicks.Add(candidate.SlotIndex);
-        }
-        outfitCandidates = OutfitToArmoirePlan.Candidates(
+        outfitPicks.Load(OutfitToArmoirePlan.Candidates(
             plugin.SetActions.Sets, snapshot, plugin.Eligibility.IsEligible, plugin.Cabinet.IsAlreadyStored,
-            plugin.DresserActions.PlateItemIds(), ResolveItemName);
+            plugin.DresserActions.PlateItemIds(), ResolveItemName));
         outfitCandidateBySet.Clear();
-        outfitPicks.Clear();
-        foreach (var candidate in outfitCandidates)
-        {
+        foreach (var candidate in outfitPicks.Candidates)
             outfitCandidateBySet[candidate.SetItemId] = candidate;
-            if (candidate.SelectedByDefault) outfitPicks.Add(candidate.DresserSlot);
-        }
         var sets = SetCompression.Analyze(snapshot, MinPiecesForSet);
         setGroups = sets.Groups;
-        setCandidates = SetRegroupPlan.Candidates(
+        setPicks.Load(SetRegroupPlan.Candidates(
             plugin.SetActions.Sets, snapshot, plugin.SetActions.ReadBagPieces(), ResolveItemName,
-            plugin.DresserActions.IsUnique, plugin.Eligibility.IsEligible);
-        setPicks.Clear();
-        foreach (var candidate in setCandidates)
-        {
-            if (candidate.SelectedByDefault) setPicks.Add(candidate.SetItemId);
-        }
+            plugin.DresserActions.IsUnique, plugin.Eligibility.IsEligible));
         var bags = InventoryReader.ReadAll();
         var bagEntries = bags.Entries;
         saddlebagAvailable = bags.SaddlebagAvailable;
         duplicates = DuplicateDetection.Find(
             snapshot, bagEntries, plugin.Config.CachedRetainers, plugin.Cabinet.IsAlreadyStored, ItemKinds.IsGear);
-        restoreCandidates = DuplicateRestorePlan.Candidates(duplicates);
+        restorePicks.Load(DuplicateRestorePlan.Candidates(duplicates));
         restoreCandidateBySlot.Clear();
-        restorePicks.Clear();
-        foreach (var candidate in restoreCandidates)
-        {
+        foreach (var candidate in restorePicks.Candidates)
             restoreCandidateBySlot[candidate.SlotIndex] = candidate;
-            if (candidate.SelectedByDefault) restorePicks.Add(candidate.SlotIndex);
-        }
         // Only copies of items the Duplicates tab lists are offered, so that no copy is
         // ever ticked for discarding without a row on screen to show it.
         var listedInArmoire = duplicates.ArmoireRedundant.Concat(duplicates.MultipleCopies)
@@ -900,23 +837,16 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var discardOffer = ArmoireDiscardPlan.Build(
             plugin.DiscardActions.ReadHeldCopies().Where(copy => listedInArmoire.Contains(copy.ItemId)),
             plugin.DiscardActions.GrandCompanyAccepts);
-        discardCandidates = discardOffer.Candidates;
+        discardPicks.Load(discardOffer.Candidates);
         discardKept = discardOffer.Kept;
         discardCandidatesByItem.Clear();
-        discardPicks.Clear();
-        foreach (var candidate in discardCandidates)
+        foreach (var candidate in discardPicks.Candidates)
         {
             if (!discardCandidatesByItem.TryGetValue(candidate.Item.ItemId, out var copies))
                 discardCandidatesByItem[candidate.Item.ItemId] = copies = new List<DiscardCandidate>();
             copies.Add(candidate);
-            if (candidate.SelectedByDefault) discardPicks.Add(candidate.Item.Key);
         }
-        storeCandidates = ArmoireStorePlan.Candidates(plugin.ArmoireActions.ReadCarried());
-        storePicks.Clear();
-        foreach (var candidate in storeCandidates)
-        {
-            if (candidate.SelectedByDefault) storePicks.Add(candidate.Item.Key);
-        }
+        storePicks.Load(ArmoireStorePlan.Candidates(plugin.ArmoireActions.ReadCarried()));
         var grouped = InventoryGrouping.FilterAndGroup(
             bagEntries,
             entry => plugin.Cabinet.IsStorable(entry.ItemId));

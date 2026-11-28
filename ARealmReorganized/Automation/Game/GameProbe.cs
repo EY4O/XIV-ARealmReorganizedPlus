@@ -121,6 +121,8 @@ internal sealed unsafe class GameProbe : IDisposable
         DumpNearbyObjects();
         WriteSection("conditions set at start");
         DumpConditions();
+        WriteSection("menu texts the plugin looks for");
+        DumpMenuTexts();
         WriteSection("events");
 
         Service.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, OnSetup);
@@ -413,6 +415,19 @@ internal sealed unsafe class GameProbe : IDisposable
             }
         }
         Write($"  expert delivery, carried gear where the rule and the game agree: {agree}");
+    }
+
+    // Whether the game's text table has the menu entries the plugin finds by their text.
+    // A text with no row there can only be found on an English client.
+    private void DumpMenuTexts()
+    {
+        Write($"client language: {Service.ClientState.ClientLanguage}");
+        foreach (var english in new[] { "Discard", "Retrieve Materia", "Store an item." })
+        {
+            var rows = GameText.RowsSaying(english);
+            Write($"\"{english}\": {rows.Count} rows in the text table ({string.Join(", ", rows.Take(8))}); " +
+                  $"shown as: {string.Join(" | ", GameText.Variants(english))}");
+        }
     }
 
     private void DumpConditions()
