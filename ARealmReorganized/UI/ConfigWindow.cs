@@ -234,6 +234,27 @@ public sealed class ConfigWindow : ThemedWindow
                         c.ShowRunSummary = on;
                         return true;
                     });
+                changed |= Row("Save the log after a problem",
+                    "When a run halts, ends early or leaves an item that did not move, the plugin writes that run's " +
+                    $"log to a text file next to the plugin. It keeps the {LogFile.AutoKept} newest of these files. " +
+                    "A file from the Save log button is never deleted.",
+                    () =>
+                    {
+                        var on = c.SaveLogAfterProblem;
+                        if (!ImGui.Checkbox("##saveLogAfterProblem", ref on)) return false;
+                        c.SaveLogAfterProblem = on;
+                        return true;
+                    });
+                changed |= Row("Show what's new after an update",
+                    "After an update, a window says what changed, one time, when you open the main window. " +
+                    "The About tab opens it again.",
+                    () =>
+                    {
+                        var on = c.ShowWhatsNew;
+                        if (!ImGui.Checkbox("##showWhatsNew", ref on)) return false;
+                        c.ShowWhatsNew = on;
+                        return true;
+                    });
                 changed |= Row("Accent colour",
                     "The colour of main buttons, checkmarks and the selected tab. Moogle violet is the default.",
                     () => AccentPicker(c));

@@ -85,6 +85,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 - Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there. **Tidy all** has one preview for all its stages, and a second one for the discard.
 - Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
 - The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file.
+- When a run halts, ends early or leaves an item that did not move, the plugin writes that run's log to a text file by itself and says in chat where it is. It keeps the 20 newest of these files; a file you saved yourself is never deleted. The summary shows a game error message only as the reason for an item that did not move, or for a step that failed. Every other game message stays in the log.
 - A run halts when something is not as expected: the game window was closed, an item is no longer where the scan saw it, the game gave no answer in time, you changed zone or logged out. A halt stays until you click **Resume**.
 - Moves are spaced by a random wait, one to two seconds unless you set it slower, and only one batch runs at a time. The wait cannot be set under one second.
 - Batches that fill your inventory keep bag slots free, 5 unless you change it, and end cleanly when they reach that limit.
@@ -182,6 +183,7 @@ The game builds an outfit only from pieces you are carrying. So for each set the
 - A set with nothing in the dresser yet can become a new outfit too, from two or more pieces you carry. For that only the inventory bags count, not the Armoury Chest, and pieces the armoire can hold are left for the armoire.
 - The game keeps a unique item in the dresser while you carry one. For such a piece the carried copy goes into the outfit, and the dresser's loose copy stays, as a duplicate for the **Duplicates** tab.
 - **An outfit keeps no dye.** Dyed pieces are included, and the set says how many will lose their dye.
+- The game can refuse an outfit, and it does not say why. A refusal sends nothing, so the batch asks again, up to five times. If the game still refuses and every piece was carried already, the set is skipped and the batch goes on. If pieces came out of the dresser for that set, the run halts and says that they are in your inventory.
 </details>
 
 <details>
@@ -195,7 +197,7 @@ The game refuses to take out a unique item when you already hold one. The scan s
 <details>
 <summary><b>🗑️ Discarding copies the armoire already holds</b></summary>
 
-The armoire keeps one of each item forever, so a second copy in your bags only takes up space. In the **Duplicates** tab, each carried copy of such an item has a red tick, and a red **Discard copies** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Discard*, then **Yes** on the game's confirmation.
+The armoire keeps one of each item forever, so a second copy in your bags only takes up space. In the **Duplicates** tab, each carried copy of such an item has a red tick, and a red **Discard copies** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Discard*, then **Yes** on the game's confirmation. The game opens an item's menu only from the Inventory window, so the plugin opens that window when it is closed, and closes it again after the batch.
 
 **A discard is permanent.** So a copy is discarded only when all of this holds, checked again while the batch runs:
 
@@ -205,6 +207,8 @@ The armoire keeps one of each item forever, so a second copy in your bags only t
 - No gear set uses the item.
 - The game's confirmation asks to discard that very item. Anything else is answered **No** and the run halts.
 
+For a unique or untradable item the game adds a tick box to that confirmation, *Discard unique/untradable item.*, and keeps **Yes** disabled until the box has a tick. Most items the armoire holds are of this kind. The preview says how many of the copies are, and the batch sets the tick for each, after the checks above, before it presses **Yes**. If **Yes** stays disabled, the confirmation is answered **No** and the run halts.
+
 A copy that fails a guard stays in your inventory, and the log says why. Copies inside an outfit, on a retainer or in the saddlebag are never offered. What is left to discard is gear with no sell value, which is mostly job gear the Calamity Salvager sells back.
 
 On the English client the guard looks for the word *discard* in the confirmation. On any other client it looks the question up in the game's own text table and reads the confirmation by the fixed words of that language, and the menu entry is found the same way. When the table has no such text, the preview says so and nothing is discarded. The log's **Text check** line shows what the table gave. None of this is tested on a client that is not English.
@@ -213,7 +217,7 @@ On the English client the guard looks for the word *discard* in the confirmation
 <details>
 <summary><b>💎 Materia retrieval and its risk</b></summary>
 
-The armoire removes melded materia from anything stored in it. When a ticked item in **Inventory → Armoire** has materia, a **Retrieve materia** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Retrieve Materia*, then **Begin** in the game's Materia Retrieval window, once for each materia.
+The armoire removes melded materia from anything stored in it. When a ticked item in **Inventory → Armoire** has materia, a **Retrieve materia** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Retrieve Materia*, then **Begin** in the game's Materia Retrieval window, once for each materia. The plugin opens the Inventory window for this when it is closed.
 
 **The game decides each retrieval, and a failure destroys that materia.** The success rate depends on the materia; the game showed 40% for a grade XII. The log records the materia and the game's success rate before each attempt, then whether it reached your bags or was lost.
 
@@ -237,7 +241,9 @@ The settings window has these parts:
 - **Keep list** — the items you locked, each with a button that takes it off the list.
 - **Pace** — the **Shortest** and **Longest wait between moves**, from one to five seconds.
 - **Stop** — a **Stop hotkey** that halts a run from the keyboard, even with the plugin's windows closed.
-- **Interface** — **Use the plugin theme**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
+- **Interface** — **Use the plugin theme**, **Show a summary after each run**, **Save the log after a problem**, **Show what's new after an update**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
+
+After an update, a **What's new** window says what changed, one time, when you open the main window. The **About** tab's **What's new** button opens it again.
 
 Limits and pace are locked while a run is going.
 </details>

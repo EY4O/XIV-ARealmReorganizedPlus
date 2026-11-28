@@ -13,7 +13,7 @@ public enum RetrieveEntry { MenuNotOpen, NotOffered, Disabled, Available }
 
 // What the batch needs from the game. Kept behind an interface so the order of checks,
 // waits and presses can be tested without the game.
-public interface IMateriaActions
+public interface IMateriaActions : IItemMenuHost
 {
     // A window that keeps the character busy, such as the dresser or the armoire.
     bool IsBusyWindowOpen { get; }
@@ -67,6 +67,7 @@ public sealed class MateriaRetrieveBatch(IMateriaActions game, ActionPacer pacer
     private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan RetrievalTimeout = TimeSpan.FromSeconds(30);
 
+    private readonly InventoryDoor inventory = new(game, log, Action);
     private int retrieved;
     private int lost;
     private int unknown;
@@ -128,6 +129,8 @@ public sealed class MateriaRetrieveBatch(IMateriaActions game, ActionPacer pacer
         if (game.Dialog != null || game.RetrieveEntry != RetrieveEntry.MenuNotOpen)
             throw new InvalidOperationException("A menu or the Materia Retrieval window is already open. Close it, then resume.");
 
+        // The game gives no menu for an item while the Inventory window is closed.
+        if (!inventory.Ready()) return StepResult.Wait;
         if (!pacer.TryAcquire("Menu")) return StepResult.Wait;
 
         state.CountBefore = count;
@@ -235,6 +238,7 @@ public sealed class MateriaRetrieveBatch(IMateriaActions game, ActionPacer pacer
 
     private StepResult Finish()
     {
+        inventory.CloseIfOpenedHere();
         var summary = $"{retrieved} materia retrieved, {lost} lost, {itemsLeftOut} items left out." +
                       (unknown == 0 ? "" : $" {unknown} with an unknown result.");
         log.Record(Action, endedEarly != null ? "Ended early" : "Batch done",

@@ -7,9 +7,15 @@ namespace ARealmReorganized.Automation.Batches;
 // Whether the open item menu offers Discard.
 public enum DiscardEntry { MenuNotOpen, NotOffered, Disabled, Available }
 
+// The tick box the game adds to its confirmation for a unique or untradable item:
+// "Discard unique/untradable item." Yes stays disabled until the box has a tick.
+// None: the dialog has no such box. Unticked: it has one, and Yes is disabled.
+// Ticked: it has one, and Yes can be pressed.
+public enum ConfirmTick { None, Unticked, Ticked }
+
 // What the batch needs from the game. Kept behind an interface so the order of checks,
 // waits and presses can be tested without the game.
-public interface IDiscardActions
+public interface IDiscardActions : IItemMenuHost
 {
     // A window that keeps the character busy, such as the dresser or the armoire.
     bool IsBusyWindowOpen { get; }
@@ -46,6 +52,13 @@ public interface IDiscardActions
     // word "discard". Another client is asked through the game's own text table.
     bool AsksToDiscard(string dialogText) => dialogText.Contains("discard", StringComparison.OrdinalIgnoreCase);
 
+    // The state of the dialog's extra tick box for a unique or untradable item.
+    ConfirmTick ConfirmTick => ConfirmTick.None;
+
+    // Sets that tick. The first way is the box's own click. The second way, for a game
+    // that kept Yes disabled after the first, enables Yes directly.
+    void SetConfirmTick(bool secondWay) { }
+
     // Presses the dialog's own button. False when it could not be pressed, in which case
     // nothing was sent.
     bool PressYes();
@@ -74,6 +87,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
     private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan VerifyTimeout = TimeSpan.FromSeconds(10);
 
+    private readonly InventoryDoor inventory = new(game, log, Action);
     private int discarded;
     private int kept;
 
@@ -87,7 +101,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
             var state = new PickState();
             steps.Add(new RunStep($"Open the menu of {name}", () => OpenMenu(item, name, state), SendTimeout));
             steps.Add(new RunStep($"Choose Discard for {name}", () => Choose(name, state), WindowTimeout));
-            steps.Add(new RunStep($"Confirm the discard of {name}", () => Answer(item, name, state), WindowTimeout));
+            steps.Add(new RunStep($"Confirm the discard of {name}", () => Answer(item, name, state), SendTimeout));
             steps.Add(new RunStep($"Check {name} is gone", () => Verify(item, name, state), VerifyTimeout, EndsItem: true));
         }
         steps.Add(new RunStep("Finish", () => Finish(picks.Count), SendTimeout));
@@ -113,6 +127,8 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
         if (game.ConfirmDialogText != null || game.DiscardEntry != DiscardEntry.MenuNotOpen)
             throw new InvalidOperationException("A menu or a confirmation dialog is already open. Close it, then resume.");
 
+        // The game gives no menu for an item while the Inventory window is closed.
+        if (!inventory.Ready()) return StepResult.Wait;
         if (!pacer.TryAcquire("Menu")) return StepResult.Wait;
 
         game.OpenItemMenu(item);
@@ -165,6 +181,25 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
         if (!game.ArmoireHolds(item.CabinetId))
             throw Refused($"The game no longer shows {name} in the armoire.");
 
+        // For a unique or untradable item the game wants a tick before it lets Yes be
+        // pressed. The player approved that tick with the batch; the guards above hold.
+        if (game.ConfirmTick == ConfirmTick.Unticked)
+        {
+            if (state.TickAttempts >= 2)
+                throw Refused(
+                    $"The game kept Yes disabled for the discard of {name} after the plugin set the tick for a unique or untradable item.");
+            if (!pacer.TryAcquire("Tick")) return StepResult.Wait;
+
+            state.TickAttempts++;
+            game.SetConfirmTick(secondWay: state.TickAttempts == 2);
+            log.Record(Action, "Ticked",
+                state.TickAttempts == 1
+                    ? "The game asks for a tick to discard a unique or untradable item. The plugin set it."
+                    : "Yes stayed disabled, so the plugin set the tick a second way.",
+                name);
+            return StepResult.Wait;
+        }
+
         if (!pacer.TryAcquire("Confirm")) return StepResult.Wait;
         if (!game.PressYes()) return StepResult.Wait;
 
@@ -185,6 +220,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
     private StepResult Finish(int picked)
     {
         var left = picked - discarded - kept;
+        inventory.CloseIfOpenedHere();
         log.Record(Action, "Batch done", $"{discarded} discarded, {kept} kept, {left} not started.");
         return StepResult.Done;
     }
@@ -213,5 +249,6 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
     private sealed class PickState
     {
         public bool Skip;
+        public int TickAttempts;
     }
 }

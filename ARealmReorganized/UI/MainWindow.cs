@@ -14,6 +14,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using Dalamud.Utility;
 
 namespace ARealmReorganized.UI;
 
@@ -98,10 +99,13 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         inventoryTab = new InventoryTab(this);
         retainersTab = new RetainersTab(plugin, this);
         logTab = new LogTab(plugin);
-        aboutTab = new AboutTab();
+        aboutTab = new AboutTab(plugin);
     }
 
     public void Dispose() { }
+
+    // After an update, the first opening of this window also says what changed.
+    public override void OnOpen() => plugin.ShowWhatsNewIfDue();
 
     // --- scan-state read-only views (consumed by tabs) ---
     internal IReadOnlyList<uint> StorableCandidates => storableCandidates;
@@ -376,9 +380,42 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     {
         openBatch = BatchKind.None;
         if (hasScanned) DrawHighlightLegend();
-        using var tabs = ImRaii.TabBar("##arrtabs");
-        if (!tabs) return;
+        var tabRow = ImGui.GetCursorPos();
+        using (var tabs = ImRaii.TabBar("##arrtabs"))
+        {
+            if (tabs) DrawTabs();
+        }
+        DrawSupport(tabRow);
+    }
 
+    private const string KoFiUrl = "https://ko-fi.com/looneth";
+
+    // Ko-fi's own blue.
+    private const uint KoFiColour = 0x29ABE0;
+
+    // The support button's width, measured when drawn, and where the last tab ends on screen.
+    private float supportWidth;
+    private float tabsRight;
+
+    // The support button at the right end of the tab row. It is drawn after the tabs, over
+    // the empty end of their row, and its width is measured once drawn, so it sits flush
+    // from the next frame. In a window too narrow for the tabs and the button, the tabs win.
+    private void DrawSupport(Vector2 tabRow)
+    {
+        var x = Math.Max(tabRow.X, ImGui.GetWindowContentRegionMax().X - supportWidth);
+        if (supportWidth > 0 && ImGui.GetWindowPos().X + x < tabsRight + ImGui.GetStyle().ItemSpacing.X) return;
+
+        var after = ImGui.GetCursorPos();
+        ImGui.SetCursorPos(new Vector2(x, tabRow.Y));
+        if (Theme.BrandButton(FontAwesomeIcon.MugHot, "Ko-fi", KoFiColour)) Util.OpenLink(KoFiUrl);
+        supportWidth = ImGui.GetItemRectSize().X;
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip($"If you're enjoying {Plugin.Name}, please consider donating.\n\n{KoFiUrl}");
+        ImGui.SetCursorPos(after);
+    }
+
+    private void DrawTabs()
+    {
         DrawResultTab(armoireTab.TabLabel, () =>
         {
             openBatch = BatchKind.Transfer;
@@ -422,9 +459,10 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         else TextDisabledWrapped("Press Scan to populate results.");
     }
 
-    private static void DrawTab(string label, Action draw)
+    private void DrawTab(string label, Action draw)
     {
         using var tab = ImRaii.TabItem(label);
+        tabsRight = ImGui.GetItemRectMax().X;
         if (tab) draw();
     }
 

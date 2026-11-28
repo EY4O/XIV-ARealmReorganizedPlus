@@ -163,6 +163,40 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
         }
     }
 
+    // The tick box the game adds to the dialog for a unique or untradable item. A
+    // screenshot of 2026-11-28 showed it: "Discard unique/untradable item.", with Yes
+    // greyed out until the box has a tick.
+    public ConfirmTick ConfirmTick
+    {
+        get
+        {
+            var dialog = (AddonSelectYesno*)OpenAddon(ConfirmAddon);
+            if (dialog == null) return ConfirmTick.None;
+            var box = dialog->ConfirmCheckBox;
+            if (box == null || box->OwnerNode == null || !box->OwnerNode->AtkResNode.IsVisible()) return ConfirmTick.None;
+            var yes = dialog->YesButton;
+            return yes != null && yes->IsEnabled ? ConfirmTick.Ticked : ConfirmTick.Unticked;
+        }
+    }
+
+    // Sets that tick. The first way does what a click on the box does: the box gets its
+    // tick, and its own click event tells the dialog, which then enables Yes. The second
+    // way is for a dialog that kept Yes disabled after that: it enables Yes itself.
+    // A log of 2026-11-28 showed the first way work for seven items in a row; the second
+    // way was never needed, and so was never seen in the game.
+    public void SetConfirmTick(bool secondWay)
+    {
+        var dialog = (AddonSelectYesno*)OpenAddon(ConfirmAddon);
+        if (dialog == null) return;
+        var box = dialog->ConfirmCheckBox;
+        if (box != null)
+        {
+            box->SetChecked(true);
+            if (!secondWay) Clicks.CheckBox(box);
+        }
+        if (secondWay && dialog->YesButton != null) dialog->YesButton->SetEnabledState(true);
+    }
+
     public bool PressYes()
     {
         var dialog = (AddonSelectYesno*)OpenAddon(ConfirmAddon);

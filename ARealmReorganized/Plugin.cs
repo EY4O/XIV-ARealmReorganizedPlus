@@ -47,6 +47,7 @@ public sealed partial class Plugin : IDalamudPlugin
     public BatchPreviewWindow BatchPreview { get; }
     public RunSummaryWindow RunSummaryWindow { get; }
     public CollectionWindow CollectionWindow { get; }
+    public WhatsNewWindow WhatsNewWindow { get; }
 
     public ICabinetService Cabinet { get; }
     public IGlamourDresserService Dresser { get; }
@@ -93,8 +94,18 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         pi.Create<Service>();
 
-        Config = Service.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        // No settings file means a first install: nothing is new to this player, so the
+        // installed version counts as seen. Anything else is checked against the notes.
+        var saved = Service.PluginInterface.GetPluginConfig() as Configuration;
+        Config = saved ?? new Configuration();
         Config.KeptItems ??= new HashSet<uint>();
+        var installed = Service.PluginInterface.Manifest.AssemblyVersion;
+        if (saved == null)
+        {
+            Config.LastSeenVersion = WhatsNew.Text(installed);
+            Config.Save();
+        }
+        whatsNewDue = WhatsNew.IsDue(saved == null, Config.LastSeenVersion, installed);
         Keep = new KeepList(Config.KeptItems);
         Theme.Use(Config);
         DresserActions = new DresserActions(Config);
@@ -129,8 +140,10 @@ public sealed partial class Plugin : IDalamudPlugin
         Windows.AddWindow(ConfigWindow);
         Windows.AddWindow(BatchPreview);
         CollectionWindow = new CollectionWindow(this);
+        WhatsNewWindow = new WhatsNewWindow(this);
         Windows.AddWindow(RunSummaryWindow);
         Windows.AddWindow(CollectionWindow);
+        Windows.AddWindow(WhatsNewWindow);
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
@@ -261,23 +274,63 @@ public sealed partial class Plugin : IDalamudPlugin
                $"used in a glamour plate {inPlate}.";
     }
 
+    // The installed version's notes are due: the main window shows them when it opens.
+    private bool whatsNewDue;
+
+    // Called when the main window opens. After an update it shows what changed, one time.
+    // The version counts as seen also when the player turned the window off.
+    public void ShowWhatsNewIfDue()
+    {
+        if (!whatsNewDue) return;
+        whatsNewDue = false;
+        Config.LastSeenVersion = WhatsNew.Text(Service.PluginInterface.Manifest.AssemblyVersion);
+        Config.Save();
+        if (Config.ShowWhatsNew) WhatsNewWindow.Show();
+    }
+
+    // The log files are in a folder next to the plugin.
+    private static string LogFolder =>
+        Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "logs");
+
     // Writes the log to a text file next to the plugin, oldest line first, and says where.
     public void SaveLog()
     {
         try
         {
-            var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "logs");
-            Directory.CreateDirectory(folder);
-            var path = Path.Combine(folder, $"arr-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-            var lines = ActionLog.Snapshot()
-                .Select(e => $"{e.Time.ToLocalTime():HH:mm:ss}\t{e.Action}\t{e.Outcome}\t{e.Item}\t{e.Detail}");
-            File.WriteAllLines(path, lines, new UTF8Encoding(false));
+            Directory.CreateDirectory(LogFolder);
+            var path = Path.Combine(LogFolder, LogFile.Name(LogFile.ManualPrefix, DateTime.Now));
+            File.WriteAllLines(path, LogFile.Lines(ActionLog.Snapshot()), new UTF8Encoding(false));
             Service.ChatGui.Print($"Log saved ({ActionLog.Count} lines): {path}", Name, null);
         }
         catch (Exception ex)
         {
             Service.ChatGui.PrintError($"The log could not be saved: {ex.Message}", Name, null);
             Service.Log.Error(ex, "Log save failed.");
+        }
+    }
+
+    // Writes the lines of one run or plan to a file of the plugin's own, and deletes the
+    // oldest of those files beyond the ones it keeps. A file the player saved stays.
+    private void SaveRunLog(IReadOnlyList<LogEntry> entries, RunSummary summary)
+    {
+        try
+        {
+            var folder = LogFolder;
+            Directory.CreateDirectory(folder);
+            var now = DateTime.Now;
+            var path = Path.Combine(folder, LogFile.Name(LogFile.AutoPrefix, now));
+            var version = WhatsNew.Text(Service.PluginInterface.Manifest.AssemblyVersion);
+            File.WriteAllLines(path, LogFile.Header(version, now, summary).Concat(LogFile.Lines(entries)), new UTF8Encoding(false));
+
+            var names = Directory.EnumerateFiles(folder).Select(Path.GetFileName).OfType<string>().ToList();
+            foreach (var old in LogFile.Outdated(names)) File.Delete(Path.Combine(folder, old));
+
+            Service.ChatGui.Print($"This run had a problem. Its log is saved: {path}", Name, null);
+        }
+        catch (Exception ex)
+        {
+            Service.ChatGui.PrintError($"The log of this run could not be saved: {ex.Message}", Name, null);
+            Service.Log.Error(ex, "Run log save failed.");
         }
     }
 
@@ -355,7 +408,9 @@ public sealed partial class Plugin : IDalamudPlugin
         summaryStart = null;
 
         // Kept whether or not it is shown now, so the Log tab can bring it back.
-        LastSummary = RunSummary.From(RunSummary.Since(ActionLog.Snapshot(), start));
+        var entries = RunSummary.Since(ActionLog.Snapshot(), start);
+        LastSummary = RunSummary.From(entries);
+        if (Config.SaveLogAfterProblem && LastSummary.HasProblem) SaveRunLog(entries, LastSummary);
         if (Config.ShowRunSummary) RunSummaryWindow.Show(LastSummary);
     }
 
@@ -808,6 +863,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         var withMateria = picks.Count(p => p.Item.MateriaCount > 0);
         var dyed = picks.Count(p => p.Item.IsDyed);
+        var needTick = picks.Count(p => DiscardActions.AsksForTick(p.Item.ItemId));
         return new BatchPreview
         {
             Title = "discard copies the armoire holds",
@@ -817,7 +873,7 @@ public sealed partial class Plugin : IDalamudPlugin
             Rows = picks
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, p.Note.Length > 0))
                 .ToList(),
-            Check = () => CheckArmoireDiscard(withMateria, dyed),
+            Check = () => CheckArmoireDiscard(withMateria, dyed, needTick),
             Start = () =>
             {
                 var batch = new ArmoireDiscardBatch(DiscardActions, Pacing, ActionLog);
@@ -833,9 +889,11 @@ public sealed partial class Plugin : IDalamudPlugin
         };
     }
 
-    private PreviewState CheckArmoireDiscard(int withMateria, int dyed)
+    private PreviewState CheckArmoireDiscard(int withMateria, int dyed, int needTick)
     {
         var caution = "A discard is permanent. The game cannot give a discarded copy back." +
+                      (needTick == 0 ? "" : $" {needTick} of these {(needTick == 1 ? "is" : "are")} unique or untradable: the game asks " +
+                                            "for an extra tick for each, and the plugin sets it.") +
                       (withMateria == 0 ? "" : $" {withMateria} of these {(withMateria == 1 ? "has" : "have")} melded materia, which is lost.") +
                       (dyed == 0 ? "" : $" {dyed} of these {(dyed == 1 ? "is" : "are")} dyed, and the armoire's copy has no dye.");
         const string info =

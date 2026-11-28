@@ -73,6 +73,16 @@ internal sealed unsafe class DiscardActions : IDiscardActions
         return ExpertDelivery.MayAccept(item.EquipSlotCategory.RowId != 0, item.PriceLow);
     }
 
+    public bool IsInventoryOpen => ItemMenu.InventoryOpen;
+
+    public string InventoryState => ItemMenu.InventoryState;
+
+    public void OpenInventory() => ItemMenu.OpenInventoryByCommand();
+
+    public bool OpenInventoryAnotherWay() => ItemMenu.OpenInventoryByAgent();
+
+    public void CloseInventory() => ItemMenu.CloseInventory();
+
     public void OpenItemMenu(CarriedItem item) => ItemMenu.Open(item);
 
     public DiscardEntry DiscardEntry
@@ -123,6 +133,17 @@ internal sealed unsafe class DiscardActions : IDiscardActions
             : $"Client language {Service.ClientState.ClientLanguage}. The game's text table has {rows.Count} " +
               $"{(rows.Count == 1 ? "row" : "rows")} for the discard question, shown as: " +
               string.Join(" / ", rows.Select(words => string.Join(" ... ", words))) + ".";
+    }
+
+    public ConfirmTick ConfirmTick => armoire.ConfirmTick;
+
+    public void SetConfirmTick(bool secondWay) => armoire.SetConfirmTick(secondWay);
+
+    // True for an item the game asks that extra tick for.
+    public bool AsksForTick(uint itemId)
+    {
+        var row = Service.DataManager.GetExcelSheet<LuminaItem>()?.GetRowOrDefault(itemId);
+        return row is not null && (row.Value.IsUnique || row.Value.IsUntradable);
     }
 
     public bool PressYes() => armoire.PressYes();

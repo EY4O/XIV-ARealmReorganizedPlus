@@ -85,6 +85,16 @@ internal sealed unsafe class MateriaActions : IMateriaActions
         return total;
     }
 
+    public bool IsInventoryOpen => ItemMenu.InventoryOpen;
+
+    public string InventoryState => ItemMenu.InventoryState;
+
+    public void OpenInventory() => ItemMenu.OpenInventoryByCommand();
+
+    public bool OpenInventoryAnotherWay() => ItemMenu.OpenInventoryByAgent();
+
+    public void CloseInventory() => ItemMenu.CloseInventory();
+
     public void OpenItemMenu(CarriedItem item) => ItemMenu.Open(item);
 
     public RetrieveEntry RetrieveEntry

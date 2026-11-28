@@ -10,6 +10,7 @@ ARealmReorganized/                 the plugin
   Logic/, Services/, Models/       the original plugin's scan and highlights
   UI/                              windows, tabs and the theme
 ARealmReorganized.Tests/           unit tests
+tools/                             the release script
 docs/                              this file, README images
 ```
 
@@ -35,7 +36,9 @@ dotnet test ARealmReorganized.sln
 |---|---|
 | `EngineTests` | Task runner, halt switch, pacer, log and a paced run |
 | `PickListTests` | The ticks of a tab: the scan's own, one at a time, and all at once |
-| `RunSummaryTests` | The summary of a run or a plan, read off its log lines: totals, a section per run or stage, and the items that did not go as asked |
+| `RunSummaryTests` | The summary of a run or a plan, read off its log lines: totals, a section per run or stage, the items that did not go as asked, which game messages belong to them, and when a run counts as one with a problem |
+| `LogFileTests` | The lines and names of a saved log, and which of the plugin's own files are old enough to delete |
+| `WhatsNewTests` | When the notes of a version are due, which versions the window lists, and that every version has notes |
 | `RunProgressTests` | Progress counted in items, the estimate of the time left and how it is worded |
 | `LimitsTests` | The player's limits and pace stay inside their safe ranges, whatever the config file holds |
 | `DresserRestoreBatchTests` | Which duplicate copies are ticked; taking copies out of the dresser, refusals, the free-slot limit |
@@ -47,7 +50,7 @@ dotnet test ARealmReorganized.sln
 | `OutfitToArmoirePlanTests`, `OutfitRestoreTests` | Which outfits the armoire can replace; taking their pieces out one at a time, refusals, halts, and what waits for the next cycle |
 | `TidyPlanTests` | The order of the tidy plan's stages, which items each stage takes, and a narrower plan with fewer stages and named items |
 | `RoomStepsTests` | Opening and closing the Glamour Dresser and the armoire: one click each, the other window closed first, reach, and halts |
-| `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule |
+| `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule; the Inventory window that the batch opens first when it is closed |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
 | `OutfitCollectionTests` | Which outfits the collection lists, the state of each piece, when an outfit counts as collected, the order inside a category, the shopping list and the export |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
@@ -64,7 +67,25 @@ The start of a recording also says how many rows of the game's text table hold e
 
 ## Versions
 
-The version is in `ARealmReorganized/ARealmReorganized.csproj`. When it changes, add one line for it to the **Changelog** at the end of the README in the same commit: newest first, one plain sentence on what changed for the player.
+The version is in `ARealmReorganized/ARealmReorganized.csproj`. When it changes, do these two things in the same commit:
+
+- Add one line for it to the **Changelog** at the end of the README: newest first, one plain sentence on what changed for the player.
+- Add an entry for it at the top of `ARealmReorganized/Logic/WhatsNew.cs`: one string on one line for each change. The plugin shows these one time after the update, and the release script reads them.
+
+## Releasing
+
+```powershell
+python tools/release.py
+```
+
+The script only prepares a release on this computer. It publishes nothing.
+
+1. It checks that the branch is `plus`, that nothing is uncommitted, that the version's tag is new, that the manifest's `RepoUrl` is the `release` remote, and that the README changelog and `WhatsNew.cs` have the version. A failed check stops it before the build.
+2. It builds the `Release` configuration, which must have no warnings, and runs the tests.
+3. It writes `latest.zip`, a `notes.md` draft and `feed-entry.json` to `publish/<version>/`. Git ignores that folder.
+4. It prints the commands that are left: the push, the GitHub release, and the feed entry on the plugin site. A person runs those.
+
+`python tools/release.py --trial` runs the same steps with a failed check as a warning only, and writes to `publish/trial-<version>/`. Use it to try the script; do not publish its files.
 
 ## Keeping up with the original
 

@@ -80,9 +80,10 @@ public sealed class RunSummaryWindow : ThemedWindow
             {
                 using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
                     ImGui.TextUnformatted(note.Item.Length == 0 ? note.Outcome : $"{note.Outcome}: {note.Item}");
-                if (note.Detail.Length == 0) continue;
+                if (note.Detail.Length == 0 && note.GameSaid.Length == 0) continue;
                 ImGui.Indent();
-                MainWindow.TextDisabledWrapped(note.Detail);
+                if (note.Detail.Length > 0) MainWindow.TextDisabledWrapped(note.Detail);
+                if (note.GameSaid.Length > 0) MainWindow.TextDisabledWrapped($"The game said: {note.GameSaid}");
                 ImGui.Unindent();
             }
         }

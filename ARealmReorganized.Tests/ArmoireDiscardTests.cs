@@ -23,10 +23,56 @@ public class ArmoireDiscardTests
         public int MenusClosed;
         public int YesPresses;
         public int NoPresses;
+
+        // The extra tick box for a unique or untradable item: whether the dialog has
+        // one, and which of the two ways to set it the game accepts.
+        public bool AsksForTick;
+        public bool FirstTickWayWorks = true;
+        public bool SecondTickWayWorks = true;
+        public readonly List<bool> TickCalls = [];
+        private bool yesEnabled;
         private CarriedItem? menuFor;
         private CarriedItem? dialogFor;
 
         public bool IsBusyWindowOpen { get; set; }
+
+        // The Inventory window. Asked to open, it is open a few frames later, unless it
+        // is set to stay closed.
+        public bool InventoryIsOpen = true;
+        public bool InventoryStaysClosed;
+        public bool OnlyTheCommandOpensIt;
+        public int InventoryOpens;
+        public int InventoryCommands;
+        public int InventoryCloses;
+        private int framesUntilOpen = -1;
+
+        public bool IsInventoryOpen
+        {
+            get
+            {
+                if (framesUntilOpen > 0 && --framesUntilOpen == 0) InventoryIsOpen = true;
+                return InventoryIsOpen;
+            }
+        }
+
+        public void OpenInventory()
+        {
+            InventoryOpens++;
+            if (!InventoryStaysClosed && !OnlyTheCommandOpensIt) framesUntilOpen = 3;
+        }
+
+        public bool OpenInventoryAnotherWay()
+        {
+            InventoryCommands++;
+            if (!InventoryStaysClosed) framesUntilOpen = 3;
+            return true;
+        }
+
+        public void CloseInventory()
+        {
+            InventoryCloses++;
+            InventoryIsOpen = false;
+        }
 
         public bool SameCopy(CarriedItem item) => Slots.TryGetValue(item.Key, out var held) && held == item;
 
@@ -38,10 +84,11 @@ public class ArmoireDiscardTests
 
         public bool GrandCompanyAccepts(uint itemId) => GrandCompany.Contains(itemId);
 
+        // Like the game: with the Inventory window closed, no menu comes.
         public void OpenItemMenu(CarriedItem item)
         {
             MenusOpened.Add(item.Key);
-            menuFor = item;
+            if (InventoryIsOpen) menuFor = item;
         }
 
         public DiscardEntry DiscardEntry => menuFor == null ? DiscardEntry.MenuNotOpen : MenuOffers;
@@ -50,6 +97,16 @@ public class ArmoireDiscardTests
         {
             dialogFor = menuFor;
             menuFor = null;
+            yesEnabled = !AsksForTick;
+        }
+
+        public ConfirmTick ConfirmTick =>
+            dialogFor == null || !AsksForTick ? ConfirmTick.None : yesEnabled ? ConfirmTick.Ticked : ConfirmTick.Unticked;
+
+        public void SetConfirmTick(bool secondWay)
+        {
+            TickCalls.Add(secondWay);
+            if (secondWay ? SecondTickWayWorks : FirstTickWayWorks) yesEnabled = true;
         }
 
         public void CloseItemMenu()
@@ -68,7 +125,7 @@ public class ArmoireDiscardTests
 
         public bool PressYes()
         {
-            if (dialogFor == null) return false;
+            if (dialogFor == null || !yesEnabled) return false;
             YesPresses++;
             Slots.Remove(dialogFor.Key);
             dialogFor = null;
@@ -163,6 +220,154 @@ public class ArmoireDiscardTests
         Assert.Equal(
             ["Asked", "Confirmed", "Discarded", "Asked", "Confirmed", "Discarded", "Batch done"], rig.Outcomes);
         Assert.Equal("2 discarded, 0 kept, 0 not started.", rig.Log.Snapshot()[^1].Detail);
+    }
+
+    [Fact]
+    public void WithTheInventoryWindowClosedTheBatchOpensItFirstAndClosesItAfter()
+    {
+        var rig = new Rig();
+        rig.Game.InventoryIsOpen = false;
+        var first = rig.Carry(101);
+        var second = rig.Carry(202);
+
+        rig.Start(first, second);
+        rig.RunToEnd();
+
+        Assert.Equal(1, rig.Game.InventoryOpens);
+        Assert.Equal(0, rig.Game.InventoryCommands);
+        Assert.Equal(1, rig.Game.InventoryCloses);
+        Assert.Equal([first.Item.Key, second.Item.Key], rig.Game.MenusOpened);
+        Assert.Empty(rig.Game.Slots);
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(
+            ["Inventory asked", "Inventory open", "Asked", "Confirmed", "Discarded", "Asked", "Confirmed", "Discarded",
+                "Inventory closed", "Batch done"],
+            rig.Outcomes);
+    }
+
+    [Fact]
+    public void WhenTheFirstWayDoesNotOpenTheInventoryWindowTheSecondWayIsTried()
+    {
+        var rig = new Rig();
+        rig.Game.InventoryIsOpen = false;
+        rig.Game.OnlyTheCommandOpensIt = true;
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.Equal(1, rig.Game.InventoryOpens);
+        Assert.Equal(1, rig.Game.InventoryCommands);
+        Assert.Empty(rig.Game.Slots);
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(
+            ["Inventory asked", "Inventory asked", "Inventory open", "Asked", "Confirmed", "Discarded",
+                "Inventory closed", "Batch done"],
+            rig.Outcomes);
+        Assert.Contains("the second way", rig.Log.Snapshot()[2].Detail);
+    }
+
+    [Fact]
+    public void AnInventoryWindowThePlayerOpenedStaysOpen()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.Equal(0, rig.Game.InventoryOpens);
+        Assert.Equal(0, rig.Game.InventoryCloses);
+        Assert.True(rig.Game.InventoryIsOpen);
+    }
+
+    [Fact]
+    public void AnInventoryWindowThatDoesNotOpenHaltsTheRunAndNoMenuIsAskedFor()
+    {
+        var rig = new Rig();
+        rig.Game.InventoryIsOpen = false;
+        rig.Game.InventoryStaysClosed = true;
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Contains("The Inventory window did not open", rig.Halt.Reason);
+        Assert.Equal(1, rig.Game.InventoryOpens);
+        Assert.Equal(1, rig.Game.InventoryCommands);
+        Assert.Empty(rig.Game.MenusOpened);
+        Assert.Single(rig.Game.Slots);
+    }
+
+    [Fact]
+    public void ForAUniqueOrUntradableItemTheTickIsSetBeforeYes()
+    {
+        var rig = new Rig();
+        rig.Game.AsksForTick = true;
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.Equal([false], rig.Game.TickCalls);
+        Assert.Equal(1, rig.Game.YesPresses);
+        Assert.Empty(rig.Game.Slots);
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(["Asked", "Ticked", "Confirmed", "Discarded", "Batch done"], rig.Outcomes);
+    }
+
+    [Fact]
+    public void WhenTheFirstWayToSetTheTickLeavesYesDisabledTheSecondWayIsTried()
+    {
+        var rig = new Rig();
+        rig.Game.AsksForTick = true;
+        rig.Game.FirstTickWayWorks = false;
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.Equal([false, true], rig.Game.TickCalls);
+        Assert.Empty(rig.Game.Slots);
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(["Asked", "Ticked", "Ticked", "Confirmed", "Discarded", "Batch done"], rig.Outcomes);
+    }
+
+    [Fact]
+    public void WhenYesStaysDisabledTheDialogIsAnsweredNoAndTheCopyStays()
+    {
+        var rig = new Rig();
+        rig.Game.AsksForTick = true;
+        rig.Game.FirstTickWayWorks = false;
+        rig.Game.SecondTickWayWorks = false;
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Contains("kept Yes disabled", rig.Halt.Reason);
+        Assert.Equal(0, rig.Game.YesPresses);
+        Assert.Equal(1, rig.Game.NoPresses);
+        Assert.Single(rig.Game.Slots);
+    }
+
+    [Fact]
+    public void TheTickIsNotSetForADialogAboutAnotherItem()
+    {
+        var rig = new Rig();
+        rig.Game.AsksForTick = true;
+        var pick = rig.Carry(101);
+        rig.Game.DialogText = "Discard the pair of item 999?";
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Empty(rig.Game.TickCalls);
+        Assert.Equal(0, rig.Game.YesPresses);
+        Assert.Single(rig.Game.Slots);
     }
 
     [Fact]

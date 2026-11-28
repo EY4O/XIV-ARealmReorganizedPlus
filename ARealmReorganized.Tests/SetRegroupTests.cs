@@ -270,6 +270,7 @@ public class SetRegroupBatchTests
         public int Prisms = 100;
         public bool AnswerAtOnce = true;
         public bool RefuseStore;
+        public int StoreRefusalsLeft;
         public bool StoreLands = true;
 
         public bool IsDresserOpen { get; set; } = true;
@@ -330,6 +331,11 @@ public class SetRegroupBatchTests
         {
             StoreCalls.Add((setItemId, outfitSlot, pieces.ToList()));
             if (RefuseStore) return false;
+            if (StoreRefusalsLeft > 0)
+            {
+                StoreRefusalsLeft--;
+                return false;
+            }
             if (!StoreLands) return true;
 
             if (!Outfits.TryGetValue(setItemId, out var outfit))
@@ -377,6 +383,19 @@ public class SetRegroupBatchTests
             return new SetCandidate(
                 setItemId, $"Set {setItemId}", 5, null, 0,
                 pieces.Select(p => new DresserPiece(p.ItemId, p.Slot, 0, 0)).ToList(), [], 0, true, "");
+        }
+
+        // A set whose pieces are all carried already, in the bags.
+        public SetCandidate CarriedSet(uint setItemId, params uint[] itemIds)
+        {
+            var pieces = new List<BagPiece>();
+            foreach (var itemId in itemIds)
+            {
+                var slot = Enumerable.Range(0, BagSize).First(i => !Game.Bags.ContainsKey((0, i)));
+                Game.Bags[(0, slot)] = itemId;
+                pieces.Add(new BagPiece(itemId, 0, slot, false, 0, false));
+            }
+            return new SetCandidate(setItemId, $"Set {setItemId}", 5, null, 0, [], pieces, 0, true, "");
         }
 
         public void Start(params SetCandidate[] picks) =>
@@ -548,6 +567,42 @@ public class SetRegroupBatchTests
         Assert.Equal([1, 1, 1, 2], rig.Game.RestoreCalls.Select(s => (int)s));
         Assert.Equal([101u, 102u], rig.Game.Outfits[9000].Pieces.Order());
         Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void AnOutfitTheGameRefusesAtFirstIsAskedForAgain()
+    {
+        var rig = new Rig { MaxAttempts = 5 };
+        rig.Game.StoreRefusalsLeft = 2;
+        rig.Start(rig.LooseSet(9000, (101, 1), (102, 2)));
+
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(3, rig.Game.StoreCalls.Count);
+        Assert.Equal([101u, 102u], rig.Game.Outfits[9000].Pieces.Order());
+        Assert.Contains(rig.Log.Snapshot(), e => e.Outcome == "Sent" && e.Detail.EndsWith("On attempt 3."));
+    }
+
+    [Fact]
+    public void ARefusedOutfitFromCarriedPiecesIsSkippedAndTheNextSetGoesOn()
+    {
+        var rig = new Rig { MaxAttempts = 3 };
+        rig.Game.StoreRefusalsLeft = 3;
+        rig.Start(rig.CarriedSet(9000, 101, 102), rig.CarriedSet(9100, 201, 202));
+
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal(4, rig.Game.StoreCalls.Count);
+        Assert.False(rig.Game.Outfits.ContainsKey(9000));
+        Assert.Equal([201u, 202u], rig.Game.Outfits[9100].Pieces.Order());
+
+        var skipped = Assert.Single(rig.Log.Snapshot(), e => e.Outcome == "Skipped");
+        Assert.Equal("Set 9000", skipped.Item);
+        Assert.Contains("3 times", skipped.Detail);
+        Assert.Contains("a new outfit from 2 pieces: Item 101, Item 102", skipped.Detail);
+        Assert.Equal("1 outfit, 2 pieces and glamour prisms, 1 sets skipped, 0 not started.", rig.Log.Snapshot()[^1].Detail);
     }
 
     [Fact]

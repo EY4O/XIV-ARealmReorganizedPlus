@@ -5,7 +5,8 @@ using System.Linq;
 namespace ARealmReorganized.Automation.Engine;
 
 // One thing the player should look at after a run: an item that did not move, and why.
-public sealed record SummaryNote(string Outcome, string Item, string Detail);
+// GameSaid is the game's own error line for it, when the game gave one just before.
+public sealed record SummaryNote(string Outcome, string Item, string Detail, string GameSaid = "");
 
 // One run, or one stage of a plan: its name, how it ended, and what did not go as asked.
 public sealed record SummarySection(string Title, string Result, IReadOnlyList<SummaryNote> Notes);
@@ -28,6 +29,14 @@ public sealed record RunSummary(
     private const string TidyAction = "Tidy";
     private const string StopAction = "Stop";
     private const string GameAction = "Game";
+
+    // What the runner's status starts with when a step failed or timed out.
+    private const string FailedStatus = "Failed";
+
+    // True when the player should look at this run: it halted, a batch ended early, or
+    // an item did not go the way it was asked to.
+    public bool HasProblem =>
+        Halted || Sections.Any(s => s.Notes.Count > 0 || s.Result.Contains("Ended early", StringComparison.Ordinal));
 
     // Outcomes that mean an item did not go the way it was asked to.
     private static readonly HashSet<string> NoteOutcomes =
@@ -57,8 +66,23 @@ public sealed record RunSummary(
         var results = new List<string>();
         var notes = new List<SummaryNote>();
 
+        // The game's error lines since the last log line that was not one. The game says
+        // why it stopped a move before the batch writes that the item did not move, so
+        // these belong to the very next line, when that line is about such an item or
+        // about a failed step. Before any other line they have nothing to do with the
+        // run's items, and stay in the log only.
+        var gameSaid = new List<string>();
+
+        string TakeGameSaid()
+        {
+            var said = string.Join(" ", gameSaid.Distinct());
+            gameSaid.Clear();
+            return said;
+        }
+
         void Close()
         {
+            gameSaid.Clear();
             if (sectionTitle == null) return;
             sections.Add(new SummarySection(sectionTitle, string.Join(" ", results), notes.ToList()));
             sectionTitle = null;
@@ -85,14 +109,24 @@ public sealed record RunSummary(
 
             if (sectionTitle == null) continue;
 
+            if (entry.Action == GameAction)
+            {
+                gameSaid.Add(entry.Detail);
+                continue;
+            }
+
             if (entry.Outcome is "Batch done" or "Ended early")
                 results.Add(entry.Outcome == "Ended early" ? $"Ended early: {entry.Detail}" : entry.Detail);
             else if (entry.Action == RunAction && entry.Outcome == "Plan paused")
                 results.Add($"Paused: {entry.Detail}");
-            else if (entry.Action == GameAction)
-                notes.Add(new SummaryNote("Game message", "", entry.Detail));
+            else if (entry.Action == RunAction && entry.Outcome == "Ended" && gameSaid.Count > 0 &&
+                     entry.Detail.StartsWith(FailedStatus, StringComparison.Ordinal))
+                notes.Add(new SummaryNote("Failed", "", entry.Detail, TakeGameSaid()));
             else if (NoteOutcomes.Contains(entry.Outcome) && entry.Action is not (RunAction or TidyAction or StopAction))
-                notes.Add(new SummaryNote(entry.Outcome, entry.Item ?? "", entry.Detail));
+                notes.Add(new SummaryNote(entry.Outcome, entry.Item ?? "", entry.Detail, TakeGameSaid()));
+
+            // Whatever this line was, the game's lines before it are behind now.
+            gameSaid.Clear();
         }
         Close();
 

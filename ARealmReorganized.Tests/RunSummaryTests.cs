@@ -131,17 +131,98 @@ public class RunSummaryTests
     }
 
     [Fact]
-    public void WhatTheGameSaidDuringARunIsKept()
+    public void WhatTheGameSaidJustBeforeAnItemDidNotMoveIsThatItemsReason()
+    {
+        var log = Log(
+            ("Run", "Started", "", "Duplicates out of dresser"),
+            ("Game", "ErrorMessage", "Unable to retrieve item.", null),
+            ("Game", "ErrorMessage", "Unable to retrieve item.", null),
+            ("Restore", "Refused", "The game refused 5 times to take it out, and does not say why.", "Orison Skirt"),
+            ("Restore", "Skipped", "Unique item, and you already carry one. It stays in the dresser.", "Bihu Boots"),
+            ("Restore", "Batch done", "0 moved to the inventory, 2 skipped (1 refused by the game), 0 not started.", null));
+
+        var notes = Assert.Single(RunSummary.From(log.Snapshot()).Sections).Notes;
+
+        Assert.Equal(["Refused", "Skipped"], notes.Select(n => n.Outcome));
+        Assert.Equal("Unable to retrieve item.", notes[0].GameSaid);
+        Assert.Equal("", notes[1].GameSaid);
+    }
+
+    [Fact]
+    public void WhatTheGameSaidAtAnyOtherTimeIsNotInTheSummary()
     {
         var log = Log(
             ("Run", "Started", "", "Bags to armoire"),
+            ("Game", "ErrorMessage", "You cannot do that while occupied.", null),
+            ("Store", "Done", "In the armoire.", "Orison Skirt"),
+            ("Store", "Skipped", "The armoire already holds this item.", "Bihu Boots"),
             ("Game", "ErrorMessage", "Unable to store item.", null),
-            ("Store", "Batch done", "0 stored in the armoire, 0 skipped, 1 not started.", null));
+            ("Store", "Batch done", "1 stored in the armoire, 1 skipped, 0 not started.", null));
 
         var note = Assert.Single(Assert.Single(RunSummary.From(log.Snapshot()).Sections).Notes);
 
-        Assert.Equal("Game message", note.Outcome);
-        Assert.Equal("Unable to store item.", note.Detail);
+        Assert.Equal("Skipped", note.Outcome);
+        Assert.Equal("", note.GameSaid);
+    }
+
+    [Fact]
+    public void WhatTheGameSaidJustBeforeAStepFailedIsSaidWithTheFailure()
+    {
+        var log = Log(
+            ("Run", "Started", "", "Bags to armoire"),
+            ("Store", "Asked", "Asked the armoire window to store it (key 5).", "Orison Skirt"),
+            ("Game", "ErrorMessage", "Unable to store item.", null),
+            ("Run", "Ended", "Failed: Timed out: Confirm Orison Skirt. Check the game before you resume.", null),
+            ("Stop", "Halted", "Failed: Timed out: Confirm Orison Skirt. Check the game before you resume.", null));
+
+        var summary = RunSummary.From(log.Snapshot());
+        var note = Assert.Single(Assert.Single(summary.Sections).Notes);
+
+        Assert.True(summary.Halted);
+        Assert.Equal("Failed", note.Outcome);
+        Assert.StartsWith("Failed: Timed out: Confirm Orison Skirt.", note.Detail);
+        Assert.Equal("Unable to store item.", note.GameSaid);
+    }
+
+    [Fact]
+    public void ARunThatFailedWithoutAGameLineHasNoFailureNote()
+    {
+        var log = Log(
+            ("Run", "Started", "", "Bags to armoire"),
+            ("Run", "Ended", "Failed: Timed out: Confirm B. Check the game before you resume.", null),
+            ("Stop", "Halted", "Failed: Timed out: Confirm B. Check the game before you resume.", null));
+
+        Assert.Empty(Assert.Single(RunSummary.From(log.Snapshot()).Sections).Notes);
+    }
+
+    [Fact]
+    public void ARunHasAProblemWhenItHaltedEndedEarlyOrLeftAnItem()
+    {
+        var clean = Log(
+            ("Run", "Started", "", "Bags to armoire"),
+            ("Store", "Done", "In the armoire.", "A"),
+            ("Store", "Batch done", "1 stored in the armoire, 0 skipped, 0 not started.", null),
+            ("Run", "Ended", "Complete", null));
+        var leftAnItem = Log(
+            ("Run", "Started", "", "Bags to armoire"),
+            ("Store", "Skipped", "The armoire already holds this item.", "A"),
+            ("Store", "Batch done", "0 stored in the armoire, 1 skipped, 0 not started.", null));
+        var endedEarly = Log(
+            ("Run", "Started", "", "Duplicates out of dresser"),
+            ("Restore", "Ended early", "No room left in your bags. 0 moved to the inventory, 0 skipped, 1 not started.", null));
+        var halted = Log(
+            ("Run", "Started", "", "Duplicates out of dresser"),
+            ("Stop", "Halted", "/arr stop", null));
+        var endedByThePlayer = Log(
+            ("Tidy", "Started", "6 stages.", null),
+            ("Tidy", "Stage skipped", "Nothing to do.", "Dresser to armoire"),
+            ("Tidy", "Plan ended", "You ended it.", null));
+
+        Assert.False(RunSummary.From(clean.Snapshot()).HasProblem);
+        Assert.True(RunSummary.From(leftAnItem.Snapshot()).HasProblem);
+        Assert.True(RunSummary.From(endedEarly.Snapshot()).HasProblem);
+        Assert.True(RunSummary.From(halted.Snapshot()).HasProblem);
+        Assert.False(RunSummary.From(endedByThePlayer.Snapshot()).HasProblem);
     }
 
     [Fact]

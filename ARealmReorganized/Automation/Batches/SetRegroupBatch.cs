@@ -34,8 +34,15 @@ public interface ISetActions : IDresserActions
 // pieces are first taken out to the bags, each one waited on and then found in the bags;
 // then the game's own outfit function is called once with every piece; then the dresser
 // is watched until it shows the outfit holding them. Each piece that goes in costs one
-// glamour prism. If the game refuses the outfit after pieces were taken out, the run
-// halts and says so: those pieces are in the bags, not lost.
+// glamour prism.
+//
+// The game can refuse the outfit, and it does not say why. A refusal sends nothing, so
+// the batch asks again a few times, as it does for a piece the game will not take out:
+// a saved log of 2026-11-28 showed a refusal one second after the outfit before it was
+// stored. A later log of that day showed the game refuse the same set five times, so for
+// that set the reason is another one, and it is not known. If the game still refuses and pieces were taken out of the dresser for this
+// set, the run halts and says so: those pieces are in the bags, not lost. If every piece
+// was carried already, nothing is out of place, so the set is skipped and the batch goes on.
 //
 // As in the plain dresser batch, a piece the game will not take out is asked for a few
 // times before it is left loose: the game refuses and then accepts the same slot.
@@ -209,13 +216,35 @@ public sealed class SetRegroupBatch(
         if (!pacer.TryAcquire(Action)) return StepResult.Wait;
 
         var locations = state.Pieces.Select(p => (p.Container, p.Slot)).ToList();
+        state.StoreAttempts++;
         if (!game.StoreOutfit(set.SetItemId, set.OutfitSlot, locations))
-            throw new InvalidOperationException($"The game refused to store {set.Name} as an outfit. {InBags(state)}");
+        {
+            // Nothing was sent, so the same outfit can be asked for again after the pace.
+            if (state.StoreAttempts < maxAttempts) return StepResult.Wait;
 
+            var asked = set.OutfitSlot == null
+                ? $"a new outfit from {state.Pieces.Count} pieces"
+                : $"{state.Pieces.Count} pieces into the outfit in dresser slot {set.OutfitSlot}";
+            var pieces = string.Join(", ", state.Pieces.Select(p => game.ItemName(p.ItemId)));
+            var times = state.StoreAttempts == 1 ? "1 time" : $"{state.StoreAttempts} times";
+            if (state.TakenOut > 0)
+                throw new InvalidOperationException(
+                    $"The game refused to store {set.Name} as an outfit, {times} ({asked}: {pieces}). {InBags(state)}");
+
+            log.Record(Action, "Skipped",
+                $"The game refused to store it as an outfit, {times} ({asked}: {pieces}), and does not say why. " +
+                "Nothing was sent. The pieces stay where they are in your inventory.",
+                set.Name);
+            state.Skip = true;
+            setsSkipped++;
+            return StepResult.Done;
+        }
+
+        var attempt = state.StoreAttempts == 1 ? "" : $" On attempt {state.StoreAttempts}.";
         log.Record(Action, "Sent",
-            set.OutfitSlot == null
+            (set.OutfitSlot == null
                 ? $"New outfit from {state.Pieces.Count} pieces."
-                : $"{state.Pieces.Count} pieces into the outfit in dresser slot {set.OutfitSlot}.",
+                : $"{state.Pieces.Count} pieces into the outfit in dresser slot {set.OutfitSlot}.") + attempt,
             set.Name);
         return StepResult.Done;
     }
@@ -263,6 +292,7 @@ public sealed class SetRegroupBatch(
     {
         public readonly List<(uint ItemId, int Container, int Slot)> Pieces = [];
         public int TakenOut;
+        public int StoreAttempts;
         public bool Skip;
     }
 

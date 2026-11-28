@@ -1,18 +1,13 @@
 using System;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
 using Dalamud.Interface.Utility;
-using Dalamud.Utility;
 
 namespace ARealmReorganized.UI.Tabs;
 
-internal sealed class AboutTab
+// What the plugin is, its version and its commands. The support button is not here: it
+// sits at the right end of the main window's tab row.
+internal sealed class AboutTab(Plugin plugin)
 {
-    private const string KoFiUrl = "https://ko-fi.com/looneth";
-
-    // Ko-fi's own blue.
-    private const uint KoFiColour = 0x29ABE0;
-
     private static readonly (string Command, string Effect)[] Commands =
     [
         ("/arr", "Open or close this window."),
@@ -22,8 +17,7 @@ internal sealed class AboutTab
         ("/arr resume", "Clear the halt."),
     ];
 
-    // The support button's width, measured when drawn, to centre it.
-    private float supportWidth;
+    private const string WhatsNewLabel = "What's new";
 
     public string TabLabel => "About###about";
 
@@ -34,6 +28,11 @@ internal sealed class AboutTab
         ImGui.Spacing();
         Centered($"{manifest.Name} - {manifest.AssemblyVersion}", disabled: false);
         Centered("Tidy up your glam collection.", disabled: true);
+        ImGui.Dummy(new System.Numerics.Vector2(0, 4 * ImGuiHelpers.GlobalScale));
+        var buttonWidth = ImGui.CalcTextSize(WhatsNewLabel).X + ImGui.GetStyle().FramePadding.X * 2;
+        ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - buttonWidth) / 2) + ImGui.GetCursorPosX());
+        if (ImGui.Button(WhatsNewLabel)) plugin.WhatsNewWindow.Show();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("What changed in this version, and in the versions before it.");
         Gap();
 
         MainWindow.TextDisabledWrapped(
@@ -48,16 +47,6 @@ internal sealed class AboutTab
             ImGui.SameLine(140 * ImGuiHelpers.GlobalScale);
             MainWindow.TextDisabledWrapped(effect);
         }
-
-        Gap();
-        Gap();
-        Centered($"If you're enjoying {manifest.Name}, please consider donating.", disabled: true);
-        ImGui.Dummy(new System.Numerics.Vector2(0, 4 * ImGuiHelpers.GlobalScale));
-        ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - supportWidth) / 2) + ImGui.GetCursorPosX());
-        var left = ImGui.GetCursorScreenPos().X;
-        if (Theme.BrandButton(FontAwesomeIcon.MugHot, "Ko-fi", KoFiColour)) Util.OpenLink(KoFiUrl);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(KoFiUrl);
-        supportWidth = ImGui.GetItemRectMax().X - left;
     }
 
     private static void Gap() => ImGui.Dummy(new System.Numerics.Vector2(0, 8 * ImGuiHelpers.GlobalScale));

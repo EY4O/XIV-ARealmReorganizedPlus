@@ -56,6 +56,14 @@ public sealed class Configuration : IPluginConfiguration
     // A window says how a run or a plan went, once it has ended.
     public bool ShowRunSummary { get; set; } = true;
 
+    // A run that halted, ended early or left an item writes its log to a file by itself.
+    public bool SaveLogAfterProblem { get; set; } = true;
+
+    // A window says what changed, one time after an update. LastSeenVersion is the
+    // version whose notes were shown last, as Logic.WhatsNew.Text gives it.
+    public bool ShowWhatsNew { get; set; } = true;
+    public string LastSeenVersion { get; set; } = "";
+
     // Halts a run from the keyboard; not set by default.
     public Hotkey StopHotkey { get; set; } = new();
 
