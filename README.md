@@ -11,6 +11,8 @@
 
 A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorganized](https://github.com/Nepharyas/a_realm_reorganized). The original finds what you can clean up in the Glamour Dresser, the Armoire, your bags and your retainers, and lights it up in the game's windows. This fork adds the part that takes the time: it moves the items for you, in batches that you preview and approve. Type `/arr` in game to open it.
 
+![A batch storing carried gear in the armoire, with its progress in the status bar](docs/images/hero.png)
+
 > **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. It is tested on the English game client only.
 
 ---
@@ -26,6 +28,13 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, stops at once on **STOP**, and a summary and a log say afterwards what moved and why anything did not.
 - 📚 **Collection** — every outfit the armoire can hold in full, with what you have of it marked and, for what is missing, where the game's data says to get it.
 - 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
+
+## 📸 Screenshots
+
+| | |
+|---|---|
+| ![The Sets tab](docs/images/sets.png) **Sets into outfits** — the sets that can become one outfit each, with what every one costs and loses | ![The Duplicates tab](docs/images/duplicates.png) **Duplicates** — spare copies to take out or discard, and the copies that are kept, with the reason |
+| ![The Tidy all preview](docs/images/preview.png) **Tidy all** — the one preview before a plan runs: every stage, its items, and what could go wrong | ![The Collection window](docs/images/collection.png) **Collection** — every outfit the armoire can hold, what you have of it, and what you can store now |
 
 ---
 
