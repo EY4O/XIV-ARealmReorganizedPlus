@@ -48,6 +48,7 @@ dotnet test ARealmReorganized.sln
 | `RoomStepsTests` | Opening and closing the Glamour Dresser and the armoire: one click each, the other window closed first, reach, and halts |
 | `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
+| `OutfitCollectionTests` | Which outfits the collection lists, the state of each piece, and when an outfit counts as collected |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
 
 The tests cannot start the game. Anything that touches it needs a manual check in game after a change.

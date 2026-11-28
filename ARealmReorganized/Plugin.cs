@@ -43,6 +43,7 @@ public sealed partial class Plugin : IDalamudPlugin
     public ConfigWindow ConfigWindow { get; }
     public BatchPreviewWindow BatchPreview { get; }
     public RunSummaryWindow RunSummaryWindow { get; }
+    public CollectionWindow CollectionWindow { get; }
 
     public ICabinetService Cabinet { get; }
     public IGlamourDresserService Dresser { get; }
@@ -122,11 +123,13 @@ public sealed partial class Plugin : IDalamudPlugin
         Windows.AddWindow(MainWindow);
         Windows.AddWindow(ConfigWindow);
         Windows.AddWindow(BatchPreview);
+        CollectionWindow = new CollectionWindow(this);
         Windows.AddWindow(RunSummaryWindow);
+        Windows.AddWindow(CollectionWindow);
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open A Realm Reorganized+. \"/arr config\" opens the settings, " +
+            HelpMessage = "Open A Realm Reorganized+. \"/arr config\" opens the settings, \"/arr collection\" the collection, " +
                           "\"/arr stop\" halts a run at once and \"/arr resume\" clears the halt.",
         });
 
@@ -184,6 +187,9 @@ public sealed partial class Plugin : IDalamudPlugin
                 break;
             case "resume":
                 Resume();
+                break;
+            case "collection":
+                CollectionWindow.Toggle();
                 break;
             case "probe":
                 Probe.Toggle();
@@ -862,6 +868,7 @@ public sealed partial class Plugin : IDalamudPlugin
         if (scanAfterRun) MainWindow.ScanWhenIdle();
         else MainWindow.RequestScan();
         scanAfterRun = false;
+        CollectionWindow.MarkStale();
     }
 
     // A run assumes the character stays where it started. Leaving the zone or the game

@@ -6,6 +6,7 @@ namespace ARealmReorganized.Logic;
 public sealed class ArmoireEligibility
 {
     private readonly Dictionary<uint, uint> itemToCabinetId = new();
+    private readonly Dictionary<uint, string> itemToCategory = new();
 
     public ArmoireEligibility()
     {
@@ -14,7 +15,12 @@ public sealed class ArmoireEligibility
         foreach (var row in sheet)
         {
             var itemId = row.Item.RowId;
-            if (itemId != 0) itemToCabinetId[itemId] = row.RowId;
+            if (itemId == 0) continue;
+            itemToCabinetId[itemId] = row.RowId;
+
+            // The armoire's own name for the group the item is listed under.
+            var category = row.Category.ValueNullable?.Category.ValueNullable?.Text.ExtractText();
+            if (!string.IsNullOrWhiteSpace(category)) itemToCategory[itemId] = category;
         }
         Service.Log.Information($"Loaded {itemToCabinetId.Count} armoire-eligible items.");
     }
@@ -23,6 +29,9 @@ public sealed class ArmoireEligibility
 
     public bool TryGetCabinetId(uint itemId, out uint cabinetId) =>
         itemToCabinetId.TryGetValue(itemId, out cabinetId);
+
+    // The armoire's category for the item, in the client's language; empty when unknown.
+    public string CategoryOf(uint itemId) => itemToCategory.GetValueOrDefault(itemId, "");
 
     public IEnumerable<uint> AllCabinetIds() => itemToCabinetId.Values;
 

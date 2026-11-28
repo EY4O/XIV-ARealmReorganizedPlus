@@ -23,8 +23,8 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - 👗 **Sets into outfits** — regroups the pieces of a set into one outfit, so a whole set takes one dresser slot.
 - ♻️ **Duplicates** — takes spare dresser copies out, and discards a carried copy of an item the armoire already holds, but never one the Grand Company might take or a gear set uses.
 - 🚪 **Opens the room's furniture for you** — in an inn room a batch opens the Glamour Dresser or the armoire itself and closes it after, so a whole move runs with no click from you.
-- 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
-- 🧾 **A summary and a log** — a window says how each run went, what moved and why anything did not, and the log keeps every move.
+- 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, stops at once on **STOP**, and a summary and a log say afterwards what moved and why anything did not.
+- 📚 **Collection** — every outfit the armoire can hold in full, with what you have of it marked and, for what is missing, where the game's data says to get it.
 - 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
 
 ---
@@ -69,6 +69,22 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 - Moves are spaced by a random wait, one to two seconds unless you set it slower, and only one batch runs at a time. The wait cannot be set under one second.
 - Batches that fill your inventory keep bag slots free, 5 unless you change it, and end cleanly when they reach that limit.
 - Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour.
+</details>
+
+<details>
+<summary><b>📚 The Collection window</b></summary>
+
+The book button beside the settings cog, or `/arr collection`, opens a list of every outfit the armoire can hold in full, grouped under the armoire's own category names. A progress bar at the top counts the outfits whose pieces are all in the armoire.
+
+Each outfit opens to its pieces, and each piece is in one of three states:
+
+- **in the armoire** — collected.
+- **owned** — you have it, but somewhere else: the dresser, an outfit, your bags, the Armoury Chest or a retainer. The row says where. The batches in the main window can store it.
+- **missing** — with what the game's data says about getting it: an achievement that awards it, a quest that gives it, a shop that sells it for gil or trades it for something else. A **Database** button opens the item's page in Garland Tools in your browser; the link holds only the item's number.
+
+The game has no single field for how an item is obtained, so for many items, seasonal event and store items above all, the data says nothing and the row says so. A filter shows all outfits, those not collected, those owned in full but not stored yet, or those collected, and the search finds an outfit or a piece by name. Right-click an outfit or a piece to try it on.
+
+The marks come from the same data as a scan: the armoire and the retainers as last seen. Nothing in this window moves an item.
 </details>
 
 <details>

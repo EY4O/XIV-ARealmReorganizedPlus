@@ -682,6 +682,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         if (ImGuiComponents.IconButton("headerSettings", FontAwesomeIcon.Cog)) plugin.ToggleConfig();
         Tip("Settings.");
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton("headerCollection", FontAwesomeIcon.Book)) plugin.CollectionWindow.Toggle();
+        Tip("Collection: every outfit the armoire can hold, what you have of it, and where to get the rest.");
     }
 
     // The longest text the pill is given room for, so STOP stays put as the count climbs.
