@@ -139,10 +139,64 @@ public class SetRegroupPlanTests
         Assert.Contains("2 bag pieces left out", set.Note);
     }
 
+    // A set with nothing in the dresser can still become an outfit, from what is carried.
     [Fact]
-    public void ASetWithNothingInTheDresserIsNotOffered()
+    public void CarriedPiecesAloneMakeANewOutfit()
     {
-        Assert.Empty(Plan([FiveSet], [], [Bag(101, 1), Bag(102, 2), Bag(103, 3)]));
+        var set = Assert.Single(Plan([FiveSet], [], [Bag(101, 1), Bag(102, 2), Bag(103, 3)]));
+
+        Assert.Null(set.OutfitSlot);
+        Assert.Empty(set.DresserPieces);
+        Assert.Equal([101u, 102u, 103u], set.BagPieces.Select(p => p.ItemId));
+        Assert.Equal(3, set.PrismCost);
+        Assert.True(set.SelectedByDefault);
+        Assert.Contains("Nothing of this set is in the dresser yet.", set.Note);
+    }
+
+    [Fact]
+    public void OneCarriedPieceAloneIsNotEnoughForANewOutfit()
+    {
+        Assert.Empty(Plan([FiveSet], [], [Bag(101, 1)]));
+    }
+
+    [Fact]
+    public void ANewOutfitFromCarriedPiecesLeavesTheArmouryChestAlone()
+    {
+        // 3201 is an Armoury Chest section; the inventory bags are 0 to 3.
+        var inArmoury = new BagPiece(103, 3201, 4, false, 0, false);
+
+        var set = Assert.Single(Plan([FiveSet], [], [Bag(101, 1), Bag(102, 2), inArmoury]));
+
+        Assert.Equal([101u, 102u], set.BagPieces.Select(p => p.ItemId));
+        Assert.Empty(Plan([FiveSet], [], [Bag(101, 1), inArmoury]));
+    }
+
+    [Fact]
+    public void ANewOutfitFromCarriedPiecesLeavesWhatTheArmoireCanHold()
+    {
+        var plan = SetRegroupPlan.Candidates(
+            [FiveSet], [], [Bag(101, 1), Bag(102, 2), Bag(103, 3)], id => $"Set {id}",
+            armoireCanHold: id => id == 102);
+
+        Assert.Equal([101u, 103u], Assert.Single(plan).BagPieces.Select(p => p.ItemId));
+    }
+
+    [Fact]
+    public void ANewOutfitFromCarriedPiecesLeavesMateriaAndGearSetPieces()
+    {
+        var plan = Plan([FiveSet], [], [Bag(101, 1), Bag(102, 2, materia: 1), Bag(103, 3, gearSet: true), Bag(104, 4)]);
+
+        Assert.Equal([101u, 104u], Assert.Single(plan).BagPieces.Select(p => p.ItemId));
+    }
+
+    [Fact]
+    public void ASetInTheDresserStillTakesPiecesFromTheArmouryChest()
+    {
+        var inArmoury = new BagPiece(103, 3201, 4, false, 0, false);
+
+        var set = Assert.Single(Plan([FiveSet], [Loose(101, 1), Loose(102, 2)], [inArmoury]));
+
+        Assert.Equal([103u], set.BagPieces.Select(p => p.ItemId));
     }
 
     [Fact]

@@ -139,6 +139,7 @@ The game builds an outfit only from pieces you are carrying. So for each set the
 - **Each piece costs one glamour prism.** The preview shows what the ticked sets need against what you carry, and the batch ends cleanly when the prisms run out, or when it reaches the number you told it to keep.
 - Partial sets work too: a new outfit needs at least two pieces, and pieces can be added to an outfit that already exists.
 - Carried pieces that complete a set go in as well, unless they have materia or belong to a gear set.
+- A set with nothing in the dresser yet can become a new outfit too, from two or more pieces you carry. For that only the inventory bags count, not the Armoury Chest, and pieces the armoire can hold are left for the armoire.
 - The game keeps a unique item in the dresser while you carry one. For such a piece the carried copy goes into the outfit, and the dresser's loose copy stays, as a duplicate for the **Duplicates** tab.
 - **An outfit keeps no dye.** Dyed pieces are included, and the set says how many will lose their dye.
 </details>

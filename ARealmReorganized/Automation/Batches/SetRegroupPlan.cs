@@ -22,6 +22,10 @@ public sealed record BagPiece(uint ItemId, int Container, int Slot, bool IsDyed,
 
     // Putting gear in the dresser strips materia, and a gear set would lose the piece.
     public bool IsSafe => MateriaCount == 0 && !InGearSet;
+
+    // One of the four inventory bags, as opposed to the Armoury Chest. Container is the
+    // game's own number for the place, and the bags are the first four.
+    public bool InInventoryBags => Container is >= 0 and <= 3;
 }
 
 // One set that can be made into an outfit, or have pieces added to the outfit it already
@@ -50,6 +54,11 @@ public sealed record SetCandidate(
 // in. A set is offered when the dresser has something of it to tidy: a loose piece, or an
 // outfit with room. A new outfit needs two pieces, since one piece alone frees nothing.
 // A piece is only promised to one set.
+//
+// A set with nothing in the dresser is offered too, as a new outfit from what is carried,
+// but more narrowly: only pieces in the inventory bags, since gear in the Armoury Chest
+// may be there to be worn, and only pieces the armoire cannot hold, since those belong in
+// the armoire, which costs no slot and no prism.
 public static class SetRegroupPlan
 {
     // The game's own outfit window hands over at most this many pieces at once.
@@ -60,9 +69,11 @@ public static class SetRegroupPlan
         IEnumerable<DresserItem> dresserItems,
         IEnumerable<BagPiece> bagPieces,
         Func<uint, string> nameOf,
-        Func<uint, bool>? isUnique = null)
+        Func<uint, bool>? isUnique = null,
+        Func<uint, bool>? armoireCanHold = null)
     {
         isUnique ??= _ => false;
+        armoireCanHold ??= _ => false;
         var dresser = dresserItems.ToList();
         var looseByItem = dresser
             .Where(i => !i.IsInOutfit)
@@ -82,7 +93,7 @@ public static class SetRegroupPlan
         var usedDresser = new HashSet<ushort>();
         var usedBags = new HashSet<int>();
         var ordered = sets
-            .Select(set => (Set: set, Draft: Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags, isUnique)))
+            .Select(set => (Set: set, Draft: Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags, isUnique, armoireCanHold)))
             .Where(x => x.Draft != null)
             .OrderByDescending(x => x.Draft!.Value.Dresser.Count)
             .ThenByDescending(x => x.Draft!.Value.Bags.Count)
@@ -93,7 +104,7 @@ public static class SetRegroupPlan
         var result = new List<SetCandidate>();
         foreach (var set in ordered)
         {
-            if (Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags, isUnique) is not { } draft) continue;
+            if (Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags, isUnique, armoireCanHold) is not { } draft) continue;
             foreach (var piece in draft.Dresser) usedDresser.Add(piece.DresserSlot);
             foreach (var piece in draft.Bags) usedBags.Add(piece.Key);
 
@@ -108,7 +119,8 @@ public static class SetRegroupPlan
     }
 
     private readonly record struct DraftSet(
-        ushort? OutfitSlot, int InOutfit, List<DresserPiece> Dresser, List<BagPiece> Bags, int LeftOut, int UniqueFromBags);
+        ushort? OutfitSlot, int InOutfit, List<DresserPiece> Dresser, List<BagPiece> Bags, int LeftOut, int UniqueFromBags,
+        bool CarriedOnly);
 
     private static DraftSet? Draft(
         SetDefinition set,
@@ -117,7 +129,8 @@ public static class SetRegroupPlan
         Dictionary<uint, List<BagPiece>> bagsByItem,
         HashSet<ushort> usedDresser,
         HashSet<int> usedBags,
-        Func<uint, bool> isUnique)
+        Func<uint, bool> isUnique,
+        Func<uint, bool> armoireCanHold)
     {
         var hasOutfit = outfitBySet.TryGetValue(set.SetItemId, out var outfit);
         var dresserPieces = new List<DresserPiece>();
@@ -159,8 +172,10 @@ public static class SetRegroupPlan
             if (looseIsStuck) uniqueFromBags++;
         }
 
-        // Nothing of this set in the dresser means nothing here to tidy.
-        if (dresserPieces.Count == 0 && !hasOutfit && !looseSeen) return null;
+        // Nothing of this set is in the dresser: the outfit would be made from carried
+        // pieces alone, and for that only the narrower choice of pieces counts.
+        var carriedOnly = dresserPieces.Count == 0 && !hasOutfit && !looseSeen;
+        if (carriedOnly) bags.RemoveAll(p => !p.InInventoryBags || armoireCanHold(p.ItemId));
 
         while (dresserPieces.Count + bags.Count > MaxPiecesPerOutfit && bags.Count > 0) bags.RemoveAt(bags.Count - 1);
         while (dresserPieces.Count > MaxPiecesPerOutfit) dresserPieces.RemoveAt(dresserPieces.Count - 1);
@@ -170,12 +185,14 @@ public static class SetRegroupPlan
         if (!hasOutfit && handed < 2) return null;
 
         return new DraftSet(
-            hasOutfit ? outfit.Slot : null, hasOutfit ? outfit.Pieces.Count : 0, dresserPieces, bags, leftOut, uniqueFromBags);
+            hasOutfit ? outfit.Slot : null, hasOutfit ? outfit.Pieces.Count : 0, dresserPieces, bags, leftOut, uniqueFromBags,
+            carriedOnly);
     }
 
     private static string Describe(DraftSet draft)
     {
         var notes = new List<string>();
+        if (draft.CarriedOnly) notes.Add("Nothing of this set is in the dresser yet.");
         var dyed = draft.Dresser.Count(p => p.IsDyed) + draft.Bags.Count(p => p.IsDyed);
         if (dyed > 0) notes.Add($"{dyed} dyed {Pieces(dyed)} will lose the dye.");
         if (draft.LeftOut > 0) notes.Add($"{draft.LeftOut} bag {Pieces(draft.LeftOut)} left out (materia or gear set).");

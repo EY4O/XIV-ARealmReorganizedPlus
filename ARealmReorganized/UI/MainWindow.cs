@@ -838,7 +838,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         setGroups = sets.Groups;
         setCandidates = SetRegroupPlan.Candidates(
             plugin.SetActions.Sets, snapshot, plugin.SetActions.ReadBagPieces(), ResolveItemName,
-            plugin.DresserActions.IsUnique);
+            plugin.DresserActions.IsUnique, plugin.Eligibility.IsEligible);
         setPicks.Clear();
         foreach (var candidate in setCandidates)
         {
