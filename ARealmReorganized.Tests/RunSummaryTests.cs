@@ -40,7 +40,7 @@ public class RunSummaryTests
     {
         var log = Log(
             ("Run", "Started", "", "Discard copies"),
-            ("Discard", "Kept", "The Grand Company accepts this item in an Expert Delivery. It stays in your inventory.", "Vanguard Halfgloves"),
+            ("Discard", "Kept", "This item has a sell value, so the Grand Company may take it in an Expert Delivery. It stays in your inventory.", "Vanguard Halfgloves"),
             ("Discard", "Discarded", "The armoire keeps its copy.", "Orison Skirt"),
             ("Discard", "Batch done", "1 discarded, 1 kept, 0 not started.", null));
 

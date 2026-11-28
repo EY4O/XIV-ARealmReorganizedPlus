@@ -67,7 +67,7 @@ internal sealed unsafe class DiscardActions : IDiscardActions
         var row = Service.DataManager.GetExcelSheet<LuminaItem>()?.GetRowOrDefault(itemId);
         if (row is null) return false;
         var item = row.Value;
-        return ExpertDelivery.Accepts(item.EquipSlotCategory.RowId != 0, item.Rarity, item.PriceLow);
+        return ExpertDelivery.MayAccept(item.EquipSlotCategory.RowId != 0, item.PriceLow);
     }
 
     public void OpenItemMenu(CarriedItem item) => ItemMenu.Open(item);

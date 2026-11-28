@@ -54,7 +54,7 @@ The tests cannot start the game. Anything that touches it needs a manual check i
 
 ## The probe
 
-`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, which dresser functions the game calls, which objects stand near the character, which one is interacted with, and how the character's condition flags change. It sends nothing to the game. The file is saved in a `probe` folder next to the plugin DLL.
+`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, which dresser functions the game calls, which objects stand near the character, which one is interacted with, and how the character's condition flags change. At a Grand Company's delivery window it also writes down the game's Expert Delivery list, and every piece of carried gear for which the plugin's own rule disagrees with it. It sends nothing to the game. The file is saved in a `probe` folder next to the plugin DLL.
 
 Use it when a game patch changes a window and a batch starts to halt: do the action once by hand while recording, then compare the recording with what `Automation/Game` sends. The armoire's location and store messages, the outfit function's arguments, the materia path and the way the dresser and the armoire open and close were all read off such recordings.
 

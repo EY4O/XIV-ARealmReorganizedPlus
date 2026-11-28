@@ -12,6 +12,7 @@ using Dalamud.Game.NativeWrapper;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -31,6 +32,14 @@ internal sealed unsafe class GameProbe : IDisposable
 
     // How far around the character objects are listed, in yalms.
     private const float NearbyRange = 15f;
+
+    // The Grand Company's delivery window. Its list holds the supply and provisioning
+    // missions first; the Expert Delivery items start at this position.
+    private const string ExpertDeliveryAddon = "GrandCompanySupplyList";
+    private const int FirstExpertDeliveryEntry = 11;
+    private const uint HighQualityOffset = 1_000_000;
+    private const int MaxExpertDeliveryDumps = 4;
+    private int expertDeliveryDumps;
 
     // Windows whose contents are worth writing out in full. Everything else is only named.
     private static readonly string[] DetailedAddons =
@@ -94,6 +103,7 @@ internal sealed unsafe class GameProbe : IDisposable
     {
         text.Clear();
         lines = 0;
+        expertDeliveryDumps = 0;
         clock.Restart();
         Recording = true;
 
@@ -204,6 +214,7 @@ internal sealed unsafe class GameProbe : IDisposable
         var name = args.AddonName;
         if (Ignored(name)) return;
         Write($"open    {name}");
+        if (name == ExpertDeliveryAddon) DumpExpertDelivery();
         if (!Detailed(name)) return;
         DumpValues(args.Addon.AtkValues, "  ");
         DumpTree((AtkUnitBase*)args.Addon.Address);
@@ -212,6 +223,12 @@ internal sealed unsafe class GameProbe : IDisposable
     private void OnRefresh(AddonEvent type, AddonArgs args) => Guarded(() =>
     {
         var name = args.AddonName;
+        if (name == ExpertDeliveryAddon)
+        {
+            Write($"refresh {name}");
+            DumpExpertDelivery();
+            return;
+        }
         if (!Detailed(name)) return;
         Write($"refresh {name}");
         if (args is AddonRefreshArgs refresh) DumpValues(refresh.AtkValueEnumerable, "  ");
@@ -333,6 +350,69 @@ internal sealed unsafe class GameProbe : IDisposable
                   $"distance={Vector3.Distance(player.Position, o.Position):F2} hitbox={o.HitboxRadius:F2}");
         }
         Write($"objects within {NearbyRange:F0} yalms: {near.Count}");
+    }
+
+    // The game's own Expert Delivery list, and beside it what the plugin's rule says about
+    // every piece of gear carried. The discard batch keeps an item the Grand Company might
+    // take, by a rule drawn wider than the game's own; this is how the two are compared. A
+    // line with rule=True and game=False is the rule keeping more, as meant; one with
+    // rule=False and game=True would be an item the rule fails to keep. Only the first few
+    // times the window fills, so a long recording stays short.
+    private void DumpExpertDelivery()
+    {
+        if (++expertDeliveryDumps > MaxExpertDeliveryDumps) return;
+
+        var agent = AgentGrandCompanySupply.Instance();
+        if (agent == null || agent->ItemArray == null)
+        {
+            Write("  expert delivery: the game has no list loaded");
+            return;
+        }
+
+        var accepted = new HashSet<uint>();
+        Write($"  expert delivery, the game's list: {agent->NumItems} entries in all, tab {agent->SelectedTab}");
+        for (var i = FirstExpertDeliveryEntry; i < agent->NumItems; i++)
+        {
+            var entry = agent->ItemArray[i];
+            var itemId = entry.ItemId % HighQualityOffset;
+            if (itemId == 0) continue;
+            accepted.Add(itemId);
+            Write($"    [{i}] item={itemId} \"{Name(itemId)}\" turnIn={entry.IsTurnInAvailable} seals={entry.SealReward} " +
+                  $"itemLevel={entry.ItemLevel} in={entry.Inventory}");
+        }
+        Write($"  expert delivery, items the game lists: {accepted.Count}");
+
+        var manager = InventoryManager.Instance();
+        var sheet = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>();
+        if (manager == null || sheet == null) return;
+
+        var gearSets = ArmoireActions.GearSetItemIds();
+        var agree = 0;
+        var seen = new HashSet<uint>();
+        foreach (var type in CarriedContainers)
+        {
+            var container = manager->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded) continue;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot == null || slot->ItemId == 0 || !seen.Add(slot->ItemId)) continue;
+                var row = sheet.GetRowOrDefault(slot->ItemId);
+                if (row is null || row.Value.EquipSlotCategory.RowId == 0) continue;
+
+                var ruleSays = plugin.DiscardActions.GrandCompanyAccepts(slot->ItemId);
+                var gameSays = accepted.Contains(slot->ItemId);
+                if (ruleSays == gameSays)
+                {
+                    agree++;
+                    continue;
+                }
+                Write($"    DIFFERENT rule={ruleSays} game={gameSays} item={slot->ItemId} \"{Name(slot->ItemId)}\" " +
+                      $"rarity={row.Value.Rarity} sellPrice={row.Value.PriceLow} itemLevel={row.Value.LevelItem.RowId} " +
+                      $"in={type}[{i}] gearSet={gearSets.Contains(slot->ItemId)}");
+            }
+        }
+        Write($"  expert delivery, carried gear where the rule and the game agree: {agree}");
     }
 
     private void DumpConditions()

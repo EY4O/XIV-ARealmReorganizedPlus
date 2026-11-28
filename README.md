@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/icon.png" width="112" alt="A Realm Reorganized+"></p>
+
 <h1 align="center">A Realm Reorganized+</h1>
 
 <p align="center"><b>Tidy your glamour collection in batches: one scan, one approval, and the items move themselves.</b></p>
@@ -9,24 +11,20 @@
 
 A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorganized](https://github.com/Nepharyas/a_realm_reorganized). The original finds what you can clean up in the Glamour Dresser, the Armoire, your bags and your retainers, and lights it up in the game's windows. This fork adds the part that takes the time: it moves the items for you, in batches that you preview and approve. Type `/arr` in game to open it.
 
-> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. The materia batch needs the English game client.
+> **⚠ This fork automates item moves.** That is against the game's terms of service, and the official Dalamud plugin repository does not accept plugins that do it. It is a personal build that you compile yourself, and you use it at your own risk. Some batches find a menu entry by its English text, so it needs the English game client.
 
 ---
 
 ## ✨ Key Features
 
 - 🔍 **One scan** — reads the dresser, armoire, bags, Armoury Chest, saddlebag and retainer data, lists everything that can be tidied, and rings it in colour in the game's own windows, as the original does.
-- 🗄️ **Dresser → Armoire** — moves loose dresser items the armoire can hold, in two stages, to free dresser slots.
-- 🎒 **Bags → Armoire** — stores carried items, and presses **Yes** only when the game's confirmation names the item it asked for.
-- 👗 **Sets into outfits** — regroups the pieces of a set into one outfit, so a whole set takes one dresser slot.
-- ♻️ **Duplicates out** — takes spare dresser copies out to your inventory, and keeps dyed copies by default.
-- 🗑️ **Spare copies discarded** — discards a carried copy of an item the armoire already holds, and keeps anything the Grand Company would take or a gear set uses.
-- 💎 **Materia retrieval** — tries to take the materia out of an item before the armoire strips it.
-- 🚪 **Opens the room's furniture for you** — in an inn room a batch opens the Glamour Dresser or the armoire itself and closes it after, and a dresser to armoire move runs through all its cycles on one approval.
 - 🧹 **Tidy all** — one plan runs every batch in the right order, each from a fresh scan, on one approval, and stops for a second one before anything is discarded.
+- 🗄️ **Into the armoire** — moves loose dresser pieces, whole outfits the armoire can replace and carried items into the armoire, and tries to retrieve materia before the armoire strips it.
+- 👗 **Sets into outfits** — regroups the pieces of a set into one outfit, so a whole set takes one dresser slot.
+- ♻️ **Duplicates** — takes spare dresser copies out, and discards a carried copy of an item the armoire already holds, but never one the Grand Company might take or a gear set uses.
+- 🚪 **Opens the room's furniture for you** — in an inn room a batch opens the Glamour Dresser or the armoire itself and closes it after, so a whole move runs with no click from you.
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
-- 🧾 **A summary after each run** — one window says how it went: what moved, and every item that did not go as asked, with the reason.
-- 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
+- 🧾 **A summary and a log** — a window says how each run went, what moved and why anything did not, and the log keeps every move.
 - 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
 
 ---
@@ -82,7 +80,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 2. **Retrieve materia** — from carried items that are about to be stored, before the armoire strips it.
 3. **Bags to armoire** — what you carry, and what stage 1 could not finish.
 4. **Duplicates out** — spare dresser copies, now that the armoire covers more of them. One copy of each item stays in the dresser.
-5. **Discard copies** — the plan stops here and shows the list of that moment in its own preview. **Discard** carries on; **Cancel** skips the stage. Copies the Grand Company would take, and anything a gear set uses, are never on that list.
+5. **Discard copies** — the plan stops here and shows the list of that moment in its own preview. **Discard** carries on; **Cancel** skips the stage. Copies the Grand Company might take, and anything a gear set uses, are never on that list.
 6. **Sets into outfits** — from what is still loose in the dresser.
 
 Each stage takes every item in its list, so dyed pieces lose their dye in the armoire or an outfit. Three things are held back: an item a gear set uses, an item that still has materia after stage 2, and the last dresser copy of a duplicate.
@@ -162,11 +160,11 @@ The armoire keeps one of each item forever, so a second copy in your bags only t
 
 - The game itself shows the item in the armoire at that moment. If the game has not loaded the armoire in this session, the batch opens it once first.
 - The bag slot still holds the very copy the scan saw: same item, dye, materia and glamour.
-- The Grand Company would not take it in an Expert Delivery. Gear with a pink, green or blue icon and a vendor sell value is kept for that, and its row says so.
+- The Grand Company could not take it in an Expert Delivery. Any gear with a vendor sell value is kept for that, whatever its icon colour, and its row says so. That is wider than the game's own rule on purpose: it can only keep more, never less.
 - No gear set uses the item.
 - The game's confirmation asks to discard that very item. Anything else is answered **No** and the run halts.
 
-A copy that fails a guard stays in your inventory, and the log says why. Copies inside an outfit, on a retainer or in the saddlebag are never offered. The Grand Company rule comes from the community wikis, so read the preview before you approve it.
+A copy that fails a guard stays in your inventory, and the log says why. Copies inside an outfit, on a retainer or in the saddlebag are never offered. What is left to discard is gear with no sell value, which is mostly job gear the Calamity Salvager sells back.
 
 The menu entry and the confirmation are found by their English text, so this batch needs the English game client.
 </details>

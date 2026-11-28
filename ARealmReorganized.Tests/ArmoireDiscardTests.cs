@@ -369,14 +369,12 @@ public class ArmoireDiscardTests
 
     // ---------------------------------------------------------------- the Grand Company rule
 
+    // Drawn wide on purpose: whatever a vendor would buy is kept, whatever its icon colour.
     [Theory]
-    [InlineData(true, 2, 120u, true)]    // green dungeon gear
-    [InlineData(true, 3, 300u, true)]    // blue tomestone gear
-    [InlineData(true, 7, 50u, true)]     // aetherial gear
-    [InlineData(true, 1, 80u, false)]    // plain white gear
-    [InlineData(true, 4, 500u, false)]   // relic
-    [InlineData(true, 3, 0u, false)]     // job gear the Calamity Salvager sells back: no sell value
-    [InlineData(false, 2, 40u, false)]   // not a weapon or armour
-    public void TheGrandCompanyTakesRareGearThatAVendorWouldBuy(bool isEquipment, int rarity, uint sellPrice, bool accepted) =>
-        Assert.Equal(accepted, ExpertDelivery.Accepts(isEquipment, rarity, sellPrice));
+    [InlineData(true, 120u, true)]    // gear with a sell value, of any rarity
+    [InlineData(true, 1u, true)]      // even the cheapest
+    [InlineData(true, 0u, false)]     // job gear the Calamity Salvager sells back: no sell value
+    [InlineData(false, 40u, false)]   // not a weapon or armour
+    public void AnyGearAVendorWouldBuyIsKeptForTheGrandCompany(bool isEquipment, uint sellPrice, bool kept) =>
+        Assert.Equal(kept, ExpertDelivery.MayAccept(isEquipment, sellPrice));
 }

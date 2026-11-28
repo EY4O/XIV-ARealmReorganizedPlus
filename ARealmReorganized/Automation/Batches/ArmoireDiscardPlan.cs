@@ -4,18 +4,17 @@ using System.Linq;
 
 namespace ARealmReorganized.Automation.Batches;
 
-// Which gear the Grand Company takes in an Expert Delivery. The rule comes from the
-// community wikis, not from a recording: the item is a weapon or armour, its icon is
-// pink (aetherial), green or blue, and a vendor would buy it. Gear the Calamity Salvager
-// sells back, such as most job gear, has no sell value and is not accepted.
+// Which gear the Grand Company might take in an Expert Delivery, drawn wide on purpose.
+//
+// The community wikis give the game's rule as: a weapon or armour, with a pink, green or
+// blue icon, that a vendor would buy. That rule was never checked against the game, and a
+// discard cannot be undone, so the plugin does not lean on the icon colour: any gear a
+// vendor would buy counts. That can only keep more than the game would take, never less.
+// Gear the Calamity Salvager sells back, such as most job gear, has no sell value, so it
+// is not kept by this.
 public static class ExpertDelivery
 {
-    private const int Green = 2;
-    private const int Blue = 3;
-    private const int Aetherial = 7;
-
-    public static bool Accepts(bool isEquipment, int rarity, uint sellPrice) =>
-        isEquipment && sellPrice > 0 && rarity is Green or Blue or Aetherial;
+    public static bool MayAccept(bool isEquipment, uint sellPrice) => isEquipment && sellPrice > 0;
 }
 
 // One carried copy of an item the armoire already holds, which the player could discard.
@@ -31,12 +30,12 @@ public sealed record DiscardOffer(
 // discarding.
 //
 // A discard is permanent, so an item is kept out altogether when it still has a use: the
-// Grand Company would take it for seals, or a gear set needs it. Every copy that is
+// Grand Company might take it for seals, or a gear set needs it. Every copy that is
 // offered starts ticked, which is the player's choice; what a copy would lose is in its
 // note.
 public static class ArmoireDiscardPlan
 {
-    public const string GrandCompanyReason = "the Grand Company accepts it in an Expert Delivery";
+    public const string GrandCompanyReason = "it has a sell value, so the Grand Company may take it in an Expert Delivery";
     public const string GearSetReason = "a gear set uses it";
 
     public static DiscardOffer Build(IEnumerable<CarriedItem> heldCopies, Func<uint, bool> grandCompanyAccepts)

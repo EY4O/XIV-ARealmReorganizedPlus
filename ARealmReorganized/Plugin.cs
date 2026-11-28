@@ -819,7 +819,7 @@ public sealed partial class Plugin : IDalamudPlugin
                       (dyed == 0 ? "" : $" {dyed} of these {(dyed == 1 ? "is" : "are")} dyed, and the armoire's copy has no dye.");
         const string info =
             "A copy stays in your inventory if the game does not show the item in the armoire at that moment, " +
-            "if the Grand Company accepts it in an Expert Delivery, or if a gear set uses it.";
+            "if it has a sell value, since the Grand Company may then take it in an Expert Delivery, or if a gear set uses it.";
         if (Halt.IsHalted) return new(info, caution, "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(info, caution, "Another run is active.");
         if (!OpensWindows && DiscardActions.IsBusyWindowOpen)

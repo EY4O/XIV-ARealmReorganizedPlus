@@ -26,6 +26,7 @@ public interface IDiscardActions
 
     bool InGearSet(uint itemId);
 
+    // True for any gear the Grand Company might take in an Expert Delivery.
     bool GrandCompanyAccepts(uint itemId);
 
     // Opens the item's own menu, the one a right click opens.
@@ -190,7 +191,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
     // Why this copy must stay, or null when it may go.
     private string? KeepReason(CarriedItem item) =>
         !game.ArmoireHolds(item.CabinetId) ? "The game does not show this item in the armoire right now."
-        : game.GrandCompanyAccepts(item.ItemId) ? "The Grand Company accepts this item in an Expert Delivery."
+        : game.GrandCompanyAccepts(item.ItemId) ? "This item has a sell value, so the Grand Company may take it in an Expert Delivery."
         : game.InGearSet(item.ItemId) ? "A gear set uses this item."
         : null;
 
