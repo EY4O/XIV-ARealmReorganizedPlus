@@ -42,6 +42,7 @@ public sealed partial class Plugin : IDalamudPlugin
     public MainWindow MainWindow { get; }
     public ConfigWindow ConfigWindow { get; }
     public BatchPreviewWindow BatchPreview { get; }
+    public RunSummaryWindow RunSummaryWindow { get; }
 
     public ICabinetService Cabinet { get; }
     public IGlamourDresserService Dresser { get; }
@@ -117,9 +118,11 @@ public sealed partial class Plugin : IDalamudPlugin
         MainWindow = new MainWindow(this);
         ConfigWindow = new ConfigWindow(this);
         BatchPreview = new BatchPreviewWindow();
+        RunSummaryWindow = new RunSummaryWindow(this);
         Windows.AddWindow(MainWindow);
         Windows.AddWindow(ConfigWindow);
         Windows.AddWindow(BatchPreview);
+        Windows.AddWindow(RunSummaryWindow);
 
         Service.CommandManager.AddHandler(MainCommand, new CommandInfo(OnCommand)
         {
@@ -186,7 +189,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 Probe.Toggle();
                 break;
             case "test":
-                StartRun("Test run", DryRun.Build(Pacing, ActionLog));
+                StartRun("Test run", DryRun.Build(Pacing, ActionLog), summarise: false);
                 break;
             default:
                 MainWindow.Toggle();
@@ -310,7 +313,9 @@ public sealed partial class Plugin : IDalamudPlugin
 
     // The one way a run starts. Returns false, with the reason in chat and in the log,
     // when it could not.
-    public bool StartRun(string name, IEnumerable<RunStep> steps)
+    // summarise: the run moves items, so the summary window reports on it once it, and
+    // whatever follows it by itself, has ended. A run that only reads does not.
+    public bool StartRun(string name, IEnumerable<RunStep> steps, bool summarise = true)
     {
         var refusal = Halt.IsHalted ? "Halted. Check the game, then clear the halt with Resume."
             : Runner.Running ? "Another run is active."
@@ -323,9 +328,25 @@ public sealed partial class Plugin : IDalamudPlugin
             return false;
         }
 
-        ActionLog.Record("Run", "Started", "", name);
+        var started = ActionLog.Record("Run", "Started", "", name);
+        if (summarise) summaryStart ??= started;
         Runner.Start(steps);
         return true;
+    }
+
+    // The log line that opened the run, or the plan, the summary will report on. Null
+    // when nothing is waiting to be summed up.
+    private LogEntry? summaryStart;
+
+    // Called every frame. Once a run has ended and nothing follows it by itself, no next
+    // stage of a move and no next stage of a plan, the summary of all of it is shown.
+    private void ShowSummaryWhenDone()
+    {
+        if (summaryStart is not { } start) return;
+        if (Runner.Running || nextStage != PlanStage.None || Tidy != null) return;
+        summaryStart = null;
+        if (!Config.ShowRunSummary) return;
+        RunSummaryWindow.Show(RunSummary.From(RunSummary.Since(ActionLog.Snapshot(), start)));
     }
 
     // ---------------------------------------------------------------- the room's windows
@@ -380,7 +401,7 @@ public sealed partial class Plugin : IDalamudPlugin
         if (!dresser && !armoire) return false;
 
         var room = new RoomSteps(RoomActions, Pacing, ActionLog);
-        if (!StartRun("Read the dresser and the armoire", room.LoadData(dresser, armoire))) return false;
+        if (!StartRun("Read the dresser and the armoire", room.LoadData(dresser, armoire), summarise: false)) return false;
         scanAfterRun = true;
         return true;
     }
@@ -862,6 +883,7 @@ public sealed partial class Plugin : IDalamudPlugin
         ContinuePlan();
         ContinueTidy();
         Runner.Tick();
+        ShowSummaryWhenDone();
         Probe.Tick();
         FittingRoom.Tick();
 

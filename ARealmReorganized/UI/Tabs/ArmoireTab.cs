@@ -14,7 +14,8 @@ internal sealed class ArmoireTab
         this.main = main;
     }
 
-    public string TabLabel => $"Dresser → Armoire ({main.StorableCandidates.Count})###armoire";
+    // Two numbers: what the batch can move, of what the tab lists.
+    public string TabLabel => $"Dresser → Armoire ({main.TransferMovable} / {main.TransferListed})###armoire";
 
     // A loose dresser copy gets a tick for the batch. A piece that only sits inside an
     // outfit has none: the outfit already takes one slot, so it is listed and left alone.

@@ -182,6 +182,16 @@ public sealed class ConfigWindow : ThemedWindow
                         c.UseTheme = on;
                         return true;
                     });
+                changed |= Row("Show a summary after each run",
+                    "When a batch or a Tidy all plan ends, also after a halt, a window says how it went: what moved, " +
+                    "and every item that did not go as asked, with the reason.",
+                    () =>
+                    {
+                        var on = c.ShowRunSummary;
+                        if (!ImGui.Checkbox("##showSummary", ref on)) return false;
+                        c.ShowRunSummary = on;
+                        return true;
+                    });
                 changed |= Row("Accent colour",
                     "The colour of main buttons, checkmarks and the selected tab. Moogle violet is the default.",
                     () => AccentPicker(c));

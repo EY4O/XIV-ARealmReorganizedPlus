@@ -165,6 +165,28 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private int TransferSelectionCount =>
         transferPicks.Count + outfitCandidates.Where(o => outfitPicks.Contains(o.DresserSlot)).Sum(o => o.Pieces.Count);
 
+    // --- the two numbers on a tab: what its batch can move, of what the tab lists ---
+
+    // Every piece the tab lists: what the armoire can still take, and the spare pieces of
+    // the outfits it can replace.
+    internal int TransferListed => storableCandidates.Count + outfitCandidates.Sum(o => o.Spare);
+
+    internal int TransferMovable =>
+        Math.Min(TransferListed, transferCandidates.Count + outfitCandidates.Sum(o => o.Pieces.Count));
+
+    internal int SetsListed => Math.Max(setGroups.Count, setCandidates.Count);
+    internal int SetsMovable => setCandidates.Count;
+
+    internal int DuplicatesListed => duplicates.MultipleCopies.Count + duplicates.ArmoireRedundant.Count;
+
+    // Items with at least one copy that has a tick, to take out or to discard.
+    internal int DuplicatesMovable => Math.Min(
+        DuplicatesListed,
+        restoreCandidates.Select(c => c.ItemId).Concat(discardCandidates.Select(c => c.Item.ItemId)).Distinct().Count());
+
+    internal int StoreListed => Math.Max(inventoryStorable.Count, storeCandidates.Count);
+    internal int StoreMovable => storeCandidates.Count;
+
     internal IReadOnlyList<SetCandidate> SetCandidates => setCandidates;
     internal bool IsSetPicked(uint setItemId) => setPicks.Contains(setItemId);
 
@@ -326,31 +348,40 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         {
             openBatch = BatchKind.Transfer;
             armoireTab.Draw();
-        });
+        }, CountsTip(TransferMovable, TransferListed, "pieces",
+            "A piece inside an outfit that the armoire cannot replace is listed, but it stays in its outfit."));
         DrawResultTab(compressTab.TabLabel, () =>
         {
             openBatch = BatchKind.Regroup;
             compressTab.Draw();
-        });
+        }, CountsTip(SetsMovable, SetsListed, "sets",
+            "A set that is an outfit already, with nothing loose to add, is listed, but there is nothing to do for it."));
         DrawResultTab(duplicatesTab.TabLabel, () =>
         {
             openBatch = BatchKind.Duplicates;
             duplicatesTab.Draw();
-        });
+        }, CountsTip(DuplicatesMovable, DuplicatesListed, "items",
+            "An item whose copies are inside an outfit, on a retainer or in the saddlebag is listed, but it has no tick."));
         DrawResultTab(inventoryTab.TabLabel, () =>
         {
             openBatch = BatchKind.Store;
             inventoryTab.Draw();
-        });
+        }, CountsTip(StoreMovable, StoreListed, "items",
+            "An item in the saddlebag is listed, but the armoire cannot take it from there."));
         DrawResultTab(retainersTab.TabLabel, retainersTab.Draw);
         DrawTab(logTab.TabLabel, logTab.Draw);
         DrawTab(aboutTab.TabLabel, aboutTab.Draw);
     }
 
+    // What the two numbers on a tab mean.
+    private string? CountsTip(int movable, int listed, string what, string why) =>
+        hasScanned ? $"{movable} {what} that a batch can move, of {listed} listed.\n{why}" : null;
+
     // A tab that lists scan results, so it has nothing to show until there has been a scan.
-    private void DrawResultTab(string label, Action draw)
+    private void DrawResultTab(string label, Action draw, string? tooltip = null)
     {
         using var tab = ImRaii.TabItem(label);
+        if (tooltip != null && ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
         if (!tab) return;
         if (hasScanned) draw();
         else TextDisabledWrapped("Press Scan to populate results.");

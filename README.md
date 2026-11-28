@@ -25,6 +25,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - 🚪 **Opens the room's furniture for you** — in an inn room a batch opens the Glamour Dresser or the armoire itself and closes it after, and a dresser to armoire move runs through all its cycles on one approval.
 - 🧹 **Tidy all** — one plan runs every batch in the right order, each from a fresh scan, on one approval, and stops for a second one before anything is discarded.
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
+- 🧾 **A summary after each run** — one window says how it went: what moved, and every item that did not go as asked, with the reason.
 - 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
 - 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
 
@@ -49,7 +50,7 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 ## 🚀 Getting Started
 
 1. Go to an inn room and stand between the Glamour Dresser and the armoire, within reach of both. Type `/arr`.
-2. Click **Scan**. The first time in a session the plugin opens the dresser and the armoire once each to read what they hold. Each tab now lists what it can do, with a tick beside every item.
+2. Click **Scan**. The first time in a session the plugin opens the dresser and the armoire once each to read what they hold. Each tab now lists what it can do, with a tick beside every item. A tab's two numbers, such as **Dresser → Armoire (12 / 192)**, are what its batch can move, of what the tab lists.
 3. Pick a tab, for example **Dresser → Armoire**, and adjust the ticks. **Check all**, **Uncheck all** and **Defaults** work on the whole list.
 4. Click **Preview batch**, read the list and the warnings, then click **Start**. The plugin opens the window it needs and closes it when the batch is done.
 5. **Dresser → Armoire** then runs by itself: dresser, armoire, and back to the dresser for the rest, until the list is done. If it pauses, a guide under the status bar says why and has the button for the next step.

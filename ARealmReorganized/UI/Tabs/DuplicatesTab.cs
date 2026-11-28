@@ -22,8 +22,8 @@ internal sealed class DuplicatesTab
     {
         get
         {
-            var dupeCount = main.Duplicates.MultipleCopies.Count + main.Duplicates.ArmoireRedundant.Count;
-            return $"Duplicates ({dupeCount})###duplicates";
+            // Two numbers: what the batches can move, of what the tab lists.
+            return $"Duplicates ({main.DuplicatesMovable} / {main.DuplicatesListed})###duplicates";
         }
     }
 

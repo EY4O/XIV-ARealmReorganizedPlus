@@ -112,7 +112,8 @@ public sealed partial class Plugin
         Tidy = new TidyPlan();
         tidyStageStarted = false;
         TidyAwaitsApproval = false;
-        ActionLog.Record(TidyAction, "Started", $"{Tidy.Count} stages.");
+        // The summary covers the whole plan, from this line on.
+        summaryStart = ActionLog.Record(TidyAction, "Started", $"{Tidy.Count} stages.");
         return true;
     }
 

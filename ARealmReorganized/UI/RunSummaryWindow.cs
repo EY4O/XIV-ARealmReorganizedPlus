@@ -1,0 +1,90 @@
+using System.Numerics;
+using ARealmReorganized.Automation.Engine;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
+
+namespace ARealmReorganized.UI;
+
+// What the last run or plan did, on one page: how it ended, what moved, and every item
+// that did not go as asked, with the reason. It only reports; nothing here starts anything.
+public sealed class RunSummaryWindow : ThemedWindow
+{
+    private const string WindowId = "###ARRPlusRunSummary";
+
+    private readonly Plugin plugin;
+    private RunSummary? summary;
+
+    public RunSummaryWindow(Plugin plugin) : base($"Run summary{WindowId}", ImGuiWindowFlags.NoCollapse)
+    {
+        this.plugin = plugin;
+        Size = new Vector2(520, 420);
+        SizeCondition = ImGuiCond.Appearing;
+        SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = new Vector2(420, 260),
+            MaximumSize = new Vector2(900, 1200),
+        };
+    }
+
+    public void Show(RunSummary result)
+    {
+        summary = result;
+        WindowName = $"Run summary: {result.Title}{WindowId}";
+        IsOpen = true;
+    }
+
+    public override void Draw()
+    {
+        if (summary is not { } result) return;
+
+        using (ImRaii.TextWrapPos(0f))
+            ImGui.TextColored(result.Halted ? Theme.Danger : Theme.Success, result.Outcome);
+
+        if (result.Totals.Count > 0)
+        {
+            foreach (var total in result.Totals)
+                ImGui.BulletText($"{total.Count} {total.Label}");
+        }
+        else
+        {
+            MainWindow.TextDisabledWrapped("Nothing was moved.");
+        }
+        ImGui.Spacing();
+
+        var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
+        using (var list = ImRaii.Child("##summaryList", new Vector2(0, -footerHeight), true))
+        {
+            if (list) DrawSections(result);
+        }
+
+        if (ImGui.Button("Close", new Vector2(120 * ImGuiHelpers.GlobalScale, 0))) IsOpen = false;
+        ImGui.SameLine();
+        var show = plugin.Config.ShowRunSummary;
+        if (ImGui.Checkbox("Show this after each run", ref show))
+        {
+            plugin.Config.ShowRunSummary = show;
+            plugin.Config.Save();
+        }
+    }
+
+    private static void DrawSections(RunSummary result)
+    {
+        foreach (var section in result.Sections)
+        {
+            Theme.Section(section.Title);
+            if (section.Result.Length > 0) ImGui.TextWrapped(section.Result);
+
+            foreach (var note in section.Notes)
+            {
+                using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
+                    ImGui.TextUnformatted(note.Item.Length == 0 ? note.Outcome : $"{note.Outcome}: {note.Item}");
+                if (note.Detail.Length == 0) continue;
+                ImGui.Indent();
+                MainWindow.TextDisabledWrapped(note.Detail);
+                ImGui.Unindent();
+            }
+        }
+    }
+}

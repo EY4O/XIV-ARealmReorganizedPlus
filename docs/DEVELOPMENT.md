@@ -34,6 +34,7 @@ dotnet test ARealmReorganized.sln
 | Suite | Covers |
 |---|---|
 | `EngineTests` | Task runner, halt switch, pacer, log and the dry run |
+| `RunSummaryTests` | The summary of a run or a plan, read off its log lines: totals, a section per run or stage, and the items that did not go as asked |
 | `RunProgressTests` | Progress counted in items, the estimate of the time left and how it is worded |
 | `LimitsTests` | The player's limits and pace stay inside their safe ranges, whatever the config file holds |
 | `DresserRestoreBatchTests` | Which duplicate copies are ticked; taking copies out of the dresser, refusals, the free-slot limit |

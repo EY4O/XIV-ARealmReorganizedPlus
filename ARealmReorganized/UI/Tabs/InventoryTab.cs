@@ -23,7 +23,8 @@ internal sealed class InventoryTab
         this.main = main;
     }
 
-    public string TabLabel => $"Inventory → Armoire ({main.InventoryStorable.Count})###inventory";
+    // Two numbers: what the batch can move, of what the tab lists.
+    public string TabLabel => $"Inventory → Armoire ({main.StoreMovable} / {main.StoreListed})###inventory";
 
     public void Draw()
     {

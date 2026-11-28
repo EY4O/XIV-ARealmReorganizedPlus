@@ -46,6 +46,9 @@ public sealed class Configuration : IPluginConfiguration
     // Off, the player opens them, as before.
     public bool OpenWindowsAutomatically { get; set; } = true;
 
+    // A window says how a run or a plan went, once it has ended.
+    public bool ShowRunSummary { get; set; } = true;
+
     // Halts a run from the keyboard; not set by default.
     public Hotkey StopHotkey { get; set; } = new();
 

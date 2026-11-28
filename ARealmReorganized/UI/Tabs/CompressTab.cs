@@ -17,7 +17,8 @@ internal sealed class CompressTab
         this.main = main;
     }
 
-    public string TabLabel => $"Sets ({main.SetGroups.Count})###compress";
+    // Two numbers: what the batch can move, of what the tab lists.
+    public string TabLabel => $"Sets ({main.SetsMovable} / {main.SetsListed})###compress";
 
     public void Draw()
     {
