@@ -23,6 +23,7 @@ A Realm Reorganized+ is a Dalamud plugin for FFXIV, forked from [A Realm Reorgan
 - 🗑️ **Spare copies discarded** — discards a carried copy of an item the armoire already holds, and keeps anything the Grand Company would take or a gear set uses.
 - 💎 **Materia retrieval** — tries to take the materia out of an item before the armoire strips it.
 - 🚪 **Opens the room's furniture for you** — in an inn room a batch opens the Glamour Dresser or the armoire itself and closes it after, and a dresser to armoire move runs through all its cycles on one approval.
+- 🧹 **Tidy all** — one plan runs every batch in the right order, each from a fresh scan, on one approval, and stops for a second one before anything is discarded.
 - 🛡️ **Nothing without your say** — every batch shows its full list first, runs one move at a time at a human pace, and stops at once on **STOP**.
 - 📜 **A log of every move** — what was sent, what the game answered, and why anything was skipped.
 - 🪞 **Try On** — right-click an item or a set in any list to see it in the game's fitting room before you move it.
@@ -62,13 +63,30 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 <summary><b>🛡️ Safety</b></summary>
 
 - Every batch but one only moves items between the dresser, the armoire and your bags. The one exception is **Discard copies** in the **Duplicates** tab, which discards carried copies of items the armoire already holds. It has its own red button, its own preview and its own guards (see below). The plugin has no function that sells or desynthesizes an item.
-- Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there.
+- Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there. **Tidy all** has one preview for all its stages, and a second one for the discard.
 - Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
 - The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file.
 - A run halts when something is not as expected: the game window was closed, an item is no longer where the scan saw it, the game gave no answer in time, you changed zone or logged out. A halt stays until you click **Resume**.
 - Moves are spaced by a random wait, one to two seconds unless you set it slower, and only one batch runs at a time. The wait cannot be set under one second.
 - Batches that fill your inventory keep bag slots free, 5 unless you change it, and end cleanly when they reach that limit.
 - Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour.
+</details>
+
+<details>
+<summary><b>🧹 Tidy all, stage by stage</b></summary>
+
+**Tidy all**, beside **Scan**, opens one preview for every tab and then runs the batches one after another. Each stage starts from a new scan, because what one stage moves is what the next one finds.
+
+1. **Dresser to armoire** — a piece in the armoire takes no dresser slot, so this comes first. It includes every outfit the armoire can replace, taken apart.
+2. **Retrieve materia** — from carried items that are about to be stored, before the armoire strips it.
+3. **Bags to armoire** — what you carry, and what stage 1 could not finish.
+4. **Duplicates out** — spare dresser copies, now that the armoire covers more of them. One copy of each item stays in the dresser.
+5. **Discard copies** — the plan stops here and shows the list of that moment in its own preview. **Discard** carries on; **Cancel** skips the stage. Copies the Grand Company would take, and anything a gear set uses, are never on that list.
+6. **Sets into outfits** — from what is still loose in the dresser.
+
+Each stage takes every item in its list, so dyed pieces lose their dye in the armoire or an outfit. Three things are held back: an item a gear set uses, an item that still has materia after stage 2, and the last dresser copy of a duplicate.
+
+A stage with nothing to do, or one that cannot start (no room, no prisms), is skipped and logged. A halt or **STOP** ends the plan; start it again after **Resume** and it begins from a new scan. **End plan** lets the run that is going finish and starts no further stage. It needs **Open the dresser and the armoire** switched on.
 </details>
 
 <details>
@@ -98,7 +116,9 @@ The game never shows the dresser and the armoire together, so the move is two ru
 - When items are still left in the dresser, the guide offers **Take out the next N items** for the next cycle, with no new preview: the list was approved once, at the start. A progress bar shows how much of it is in the armoire, and **End plan** stops it where it is.
 - When the plugin opens the windows itself, each stage starts the next one, with no click. It goes on only while it gets somewhere: a stage that moves nothing, a halt or **STOP** ends the chain, and the guide's buttons take over.
 
-One copy per item is offered, an undyed one when there is one. Pieces inside an outfit are listed and left alone, since the outfit already takes a single slot. Items used in a glamour plate are ticked and say so.
+One copy per item is offered, an undyed one when there is one. Items used in a glamour plate are ticked and say so.
+
+**Outfits the armoire can replace.** An outfit takes one dresser slot however many pieces it holds, so moving one piece out of it frees nothing. But when the armoire can hold *every* piece in an outfit, taking the whole outfit apart frees its slot. Those outfits are listed at the top of the tab, ticked, with one tick each; the batch takes their pieces out one at a time and stores them like any other. A piece the armoire holds already cannot go in again: it stays in your bags as a spare copy, and the **Duplicates** tab offers it for discarding. To make an outfit again costs one glamour prism for each piece. Pieces of any other outfit are listed and left alone.
 </details>
 
 <details>
@@ -119,6 +139,7 @@ The game builds an outfit only from pieces you are carrying. So for each set the
 - **Each piece costs one glamour prism.** The preview shows what the ticked sets need against what you carry, and the batch ends cleanly when the prisms run out, or when it reaches the number you told it to keep.
 - Partial sets work too: a new outfit needs at least two pieces, and pieces can be added to an outfit that already exists.
 - Carried pieces that complete a set go in as well, unless they have materia or belong to a gear set.
+- The game keeps a unique item in the dresser while you carry one. For such a piece the carried copy goes into the outfit, and the dresser's loose copy stays, as a duplicate for the **Duplicates** tab.
 - **An outfit keeps no dye.** Dyed pieces are included, and the set says how many will lose their dye.
 </details>
 

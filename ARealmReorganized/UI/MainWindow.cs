@@ -57,6 +57,11 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private readonly Dictionary<uint, RestoreCandidate> transferCandidateByItem = new();
     private readonly HashSet<ushort> transferPicks = new();
 
+    // The outfits the armoire can replace, by outfit item, and the ticked ones by dresser slot.
+    private IReadOnlyList<OutfitCandidate> outfitCandidates = Array.Empty<OutfitCandidate>();
+    private readonly Dictionary<uint, OutfitCandidate> outfitCandidateBySet = new();
+    private readonly HashSet<ushort> outfitPicks = new();
+
     // Which batch the open tab offers, for the footer drawn after it.
     private enum BatchKind { None, Transfer, Regroup, Duplicates, Store }
 
@@ -104,7 +109,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal bool SaddlebagAvailable => saddlebagAvailable;
 
     // Ticks are frozen while a run is working from them.
-    internal bool BatchLocked => plugin.Runner.Running;
+    internal bool BatchLocked => plugin.Runner.Running || plugin.Tidy != null;
 
     internal RestoreCandidate? RestoreCandidateAt(ushort slot) => restoreCandidateBySlot.GetValueOrDefault(slot);
     internal bool IsRestorePicked(ushort slot) => restorePicks.Contains(slot);
@@ -137,6 +142,29 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         else transferPicks.Remove(slot);
     }
 
+    internal IReadOnlyList<OutfitCandidate> OutfitCandidates => outfitCandidates;
+    internal OutfitCandidate? OutfitCandidateFor(uint outfitItemId) => outfitCandidateBySet.GetValueOrDefault(outfitItemId);
+    internal bool IsOutfitPicked(ushort slot) => outfitPicks.Contains(slot);
+
+    internal void SetOutfitPicked(ushort slot, bool picked)
+    {
+        if (picked) outfitPicks.Add(slot);
+        else outfitPicks.Remove(slot);
+    }
+
+    // What the dresser to armoire batch would take as things stand: the ticked loose
+    // copies, then the pieces of the ticked outfits, outfit by outfit.
+    private List<RestoreCandidate> TransferSelection()
+    {
+        var picks = transferCandidates.Where(c => transferPicks.Contains(c.SlotIndex)).ToList();
+        foreach (var outfit in outfitCandidates.Where(o => outfitPicks.Contains(o.DresserSlot)))
+            picks.AddRange(OutfitToArmoirePlan.Pieces(outfit));
+        return picks;
+    }
+
+    private int TransferSelectionCount =>
+        transferPicks.Count + outfitCandidates.Where(o => outfitPicks.Contains(o.DresserSlot)).Sum(o => o.Pieces.Count);
+
     internal IReadOnlyList<SetCandidate> SetCandidates => setCandidates;
     internal bool IsSetPicked(uint setItemId) => setPicks.Contains(setItemId);
 
@@ -157,11 +185,25 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     // --- ticking a whole list at once (drawn by the tabs above their lists) ---
 
+    // The Dresser to Armoire tab has two kinds of tick, loose copies and whole outfits,
+    // and these buttons set both.
     internal void DrawTransferPickControls() => DrawPickControls(
-        "transfer", transferPicks.Count, transferCandidates.Count,
-        all: () => Repick(transferPicks, transferCandidates, c => c.SlotIndex, _ => true),
-        none: transferPicks.Clear,
-        defaults: () => Repick(transferPicks, transferCandidates, c => c.SlotIndex, c => c.SelectedByDefault));
+        "transfer", transferPicks.Count + outfitPicks.Count, transferCandidates.Count + outfitCandidates.Count,
+        all: () =>
+        {
+            Repick(transferPicks, transferCandidates, c => c.SlotIndex, _ => true);
+            Repick(outfitPicks, outfitCandidates, c => c.DresserSlot, _ => true);
+        },
+        none: () =>
+        {
+            transferPicks.Clear();
+            outfitPicks.Clear();
+        },
+        defaults: () =>
+        {
+            Repick(transferPicks, transferCandidates, c => c.SlotIndex, c => c.SelectedByDefault);
+            Repick(outfitPicks, outfitCandidates, c => c.DresserSlot, c => c.SelectedByDefault);
+        });
 
     // The Duplicates tab has two kinds of tick, dresser copies to take out and carried
     // copies to discard, and these buttons set both.
@@ -239,6 +281,15 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // Scans the next time the window draws with no run active, the first scan included.
     public void ScanWhenIdle() => rescanRequested = true;
 
+    // Scans at once. For the tidy plan, which needs the lists of this very moment
+    // between two of its stages. Game thread only, with no run active.
+    internal void ScanNow() => RunScan();
+
+    // The full lists of the last scan, ticked or not, for the tidy plan.
+    internal IReadOnlyList<RestoreCandidate> TransferCandidates => transferCandidates;
+    internal IReadOnlyList<RestoreCandidate> RestoreCandidates => restoreCandidates;
+    internal IReadOnlyList<DiscardCandidate> DiscardCandidates => discardCandidates;
+
     // The outfit a dresser piece is folded into, 0 when it sits loose.
     internal uint OutfitOf(uint itemId) => outfitByPiece.GetValueOrDefault(itemId);
 
@@ -252,6 +303,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         DrawStatusBar();
         ImGui.Separator();
+        DrawTidyStatus();
         DrawTransferGuide();
 
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
@@ -317,10 +369,11 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     {
         ImGui.Separator();
         var style = ImGui.GetStyle();
-        var running = plugin.Runner.Running;
+        // A tidy plan between two of its stages counts as a run: nothing else starts.
+        var running = plugin.Runner.Running || plugin.Tidy != null;
         var picks = openBatch switch
         {
-            BatchKind.Transfer => transferPicks.Count,
+            BatchKind.Transfer => TransferSelectionCount,
             BatchKind.Regroup => setPicks.Count,
             BatchKind.Duplicates => restorePicks.Count,
             BatchKind.Store => storePicks.Count,
@@ -352,7 +405,12 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             Math.Max(170 * ImGuiHelpers.GlobalScale, ImGui.CalcTextSize(discardLabel).X + style.FramePadding.X * 2), 0);
         var showDiscard = discardList.Count > 0;
 
-        var width = scanSize.X + (showBatch ? style.ItemSpacing.X + batchSize.X : 0)
+        // Every batch in one plan, once there are lists to work from.
+        var tidySize = new Vector2(120 * ImGuiHelpers.GlobalScale, 0);
+        var showTidy = hasScanned;
+
+        var width = scanSize.X + (showTidy ? style.ItemSpacing.X + tidySize.X : 0)
+                    + (showBatch ? style.ItemSpacing.X + batchSize.X : 0)
                     + (showMateria ? style.ItemSpacing.X + materiaSize.X : 0)
                     + (showDiscard ? style.ItemSpacing.X + discardSize.X : 0);
         ImGui.SetCursorPosX(Math.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2) + ImGui.GetCursorPosX());
@@ -372,6 +430,21 @@ public sealed class MainWindow : ThemedWindow, IDisposable
                   (plugin.OpensWindows
                       ? "\nIf the game has not loaded the dresser or the armoire in this session, the plugin opens it once to read it."
                       : ""));
+
+        if (showTidy)
+        {
+            ImGui.SameLine();
+            using (ImRaii.Disabled(running))
+            {
+                if (ImGui.Button("Tidy all###tidyAll", tidySize)) plugin.BatchPreview.Show(plugin.PreviewTidy());
+            }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(running
+                    ? "A run is active."
+                    : "Show one plan for every tab: dresser to armoire, materia, bags to armoire, duplicates out, " +
+                      "discard copies, sets into outfits.\nNothing moves until you press Start there, and nothing is " +
+                      "discarded without a second approval.");
+        }
 
         if (!showBatch) return;
         ImGui.SameLine();
@@ -419,13 +492,31 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     private BatchPreview BuildPreview() => openBatch switch
     {
-        BatchKind.Transfer => plugin.PreviewDresserToArmoire(
-            transferCandidates.Where(c => transferPicks.Contains(c.SlotIndex)).ToList()),
+        BatchKind.Transfer => plugin.PreviewDresserToArmoire(TransferSelection()),
         BatchKind.Regroup => plugin.PreviewSetRegroup(setCandidates.Where(c => setPicks.Contains(c.SetItemId)).ToList()),
         BatchKind.Duplicates => plugin.PreviewDuplicateRestore(
             restoreCandidates.Where(c => restorePicks.Contains(c.SlotIndex)).ToList()),
         _ => plugin.PreviewArmoireStore(storeCandidates.Where(c => storePicks.Contains(c.Item.Key)).ToList()),
     };
+
+    // Where a tidy plan is, shown under the status bar for as long as it is under way,
+    // with the one button that ends it.
+    private void DrawTidyStatus()
+    {
+        if (plugin.Tidy is not { } plan) return;
+
+        Theme.Section(plan.Current is { } stage
+            ? $"Tidy all - stage {plan.Number} of {plan.Count}: {TidyPlan.Name(stage)}"
+            : "Tidy all");
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(plugin.TidyAwaitsApproval
+            ? "Waiting for your approval of the discard list. Cancel there skips that stage."
+            : "The stages run one after the other. STOP halts at once.");
+        ImGui.SameLine();
+        if (ImGui.Button("End plan###endTidy")) plugin.EndTidy("You ended it.");
+        Tip("End the plan after the run that is going now. Nothing is undone, and no further stage starts.");
+        ImGui.Separator();
+    }
 
     // The guide for a dresser-to-armoire move, shown under the status bar while there is
     // something to do next: store what is in the bags, or take the next lot out of the
@@ -436,6 +527,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var waiting = plugin.PendingArmoireCount;
         var plan = plugin.TransferPlan;
         var left = plan?.Remaining.Count ?? 0;
+
+        // A tidy plan moves on by itself; its own line says where it is.
+        if (plugin.Tidy != null) return;
         if (plugin.Runner.Running || (waiting == 0 && left == 0)) return;
 
         Theme.Section(plan == null ? "Dresser to armoire" : $"Dresser to armoire - cycle {plan.Cycle + (waiting == 0 ? 1 : 0)}");
@@ -730,10 +824,21 @@ public sealed class MainWindow : ThemedWindow, IDisposable
             transferCandidateByItem[candidate.ItemId] = candidate;
             if (candidate.SelectedByDefault) transferPicks.Add(candidate.SlotIndex);
         }
+        outfitCandidates = OutfitToArmoirePlan.Candidates(
+            plugin.SetActions.Sets, snapshot, plugin.Eligibility.IsEligible, plugin.Cabinet.IsAlreadyStored,
+            plugin.DresserActions.PlateItemIds(), ResolveItemName);
+        outfitCandidateBySet.Clear();
+        outfitPicks.Clear();
+        foreach (var candidate in outfitCandidates)
+        {
+            outfitCandidateBySet[candidate.SetItemId] = candidate;
+            if (candidate.SelectedByDefault) outfitPicks.Add(candidate.DresserSlot);
+        }
         var sets = SetCompression.Analyze(snapshot, MinPiecesForSet);
         setGroups = sets.Groups;
         setCandidates = SetRegroupPlan.Candidates(
-            plugin.SetActions.Sets, snapshot, plugin.SetActions.ReadBagPieces(), ResolveItemName);
+            plugin.SetActions.Sets, snapshot, plugin.SetActions.ReadBagPieces(), ResolveItemName,
+            plugin.DresserActions.IsUnique);
         setPicks.Clear();
         foreach (var candidate in setCandidates)
         {

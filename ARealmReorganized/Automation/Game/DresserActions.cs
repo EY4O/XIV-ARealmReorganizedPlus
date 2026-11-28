@@ -242,6 +242,40 @@ internal sealed unsafe class DresserActions : IDresserActions
         return sent;
     }
 
+    // An outfit keeps, in the two bytes a loose item uses for its dyes, one bit for each
+    // of its eleven piece positions, set when that position is empty.
+    private const int OutfitPositions = 11;
+
+    public bool OutfitHolds(ushort slot, uint outfitItemId, int position)
+    {
+        var manager = MirageManager.Instance();
+        if (manager == null || position < 0 || position >= OutfitPositions) return false;
+        var ids = manager->PrismBoxItemIds;
+        if (slot >= ids.Length || ids[slot] != outfitItemId) return false;
+        return Logic.OutfitSets.IsPieceStored(manager->PrismBoxStain0Ids[slot], manager->PrismBoxStain1Ids[slot], position);
+    }
+
+    // Read off pieces taken out of an outfit by hand (the /arr probe recording): the game
+    // calls this with the outfit's slot and one bit for each position to take out. One
+    // piece is asked for at a time, so that each one is counted against the room it needs.
+    public bool RestoreFromOutfit(ushort slot, int position, uint pieceItemId)
+    {
+        var manager = MirageManager.Instance();
+        if (manager == null) throw new InvalidOperationException("The Glamour Dresser data is not available.");
+        if (position < 0 || position >= OutfitPositions) return false;
+
+        var bits = stackalloc byte[4];
+        var mask = 1 << position;
+        bits[0] = (byte)(mask & 0xFF);
+        bits[1] = (byte)((mask >> 8) & 0xFF);
+        bits[2] = 0;
+        bits[3] = 0;
+
+        var sent = manager->RestorePrismBoxSetItem(slot, bits);
+        pendingArrival = sent && pieceItemId != 0 ? (pieceItemId, SlotsHolding(pieceItemId)) : null;
+        return sent;
+    }
+
     public string ItemName(uint itemId) => ItemNames.Resolve(itemId);
 
     // Set by the plugin once its scan services exist; they know where copies are.

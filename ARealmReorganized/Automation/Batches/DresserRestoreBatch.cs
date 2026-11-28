@@ -30,6 +30,12 @@ public interface IDresserActions
     // the game refused, in which case it sent nothing and the item has not moved.
     bool Restore(ushort slot);
 
+    // The same two for a piece folded into an outfit. The outfit sits in one dresser slot
+    // under its own item id, and the piece is told by its position in the set's own list
+    // of pieces. Read off a recording of pieces taken out of an outfit by hand.
+    bool OutfitHolds(ushort slot, uint outfitItemId, int position) => false;
+    bool RestoreFromOutfit(ushort slot, int position, uint pieceItemId) => false;
+
     string ItemName(uint itemId);
 
     // In words, what is known about the copy in this dresser slot and about other copies
@@ -98,9 +104,12 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         }
 
         RequireDresser();
-        if (!game.SlotHolds(pick.SlotIndex, pick.ItemId, pick.Stain0, pick.Stain1))
+        if (!Holds(pick))
             throw new InvalidOperationException(
-                $"Dresser slot {pick.SlotIndex} no longer holds {name}. Scan again before the next batch.");
+                (pick.IsInOutfit
+                    ? $"The outfit in dresser slot {pick.SlotIndex} no longer holds {name}."
+                    : $"Dresser slot {pick.SlotIndex} no longer holds {name}.") +
+                " Scan again before the next batch.");
 
         // A place that is full only holds back the copies bound for it; the rest go on.
         var room = game.RoomFor(pick.ItemId);
@@ -128,7 +137,10 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         if (!pacer.TryAcquire(Action)) return StepResult.Wait;
 
         state.Attempts++;
-        if (!game.Restore(pick.SlotIndex))
+        var sent = pick.IsInOutfit
+            ? game.RestoreFromOutfit(pick.SlotIndex, pick.OutfitPosition, pick.ItemId)
+            : game.Restore(pick.SlotIndex);
+        if (!sent)
         {
             // Nothing was sent, so the same copy can be asked for again on a later frame.
             if (state.Attempts < maxAttempts) return StepResult.Wait;
@@ -138,10 +150,11 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
         }
 
         refusedForSpaceInARow = 0;
+        var from = pick.IsInOutfit ? $"Out of the outfit in dresser slot {pick.SlotIndex}" : $"Dresser slot {pick.SlotIndex}";
         log.Record(Action, "Sent",
             state.Attempts == 1
-                ? $"Dresser slot {pick.SlotIndex} to the inventory."
-                : $"Dresser slot {pick.SlotIndex} to the inventory, on attempt {state.Attempts}.",
+                ? $"{from} to the inventory."
+                : $"{from} to the inventory, on attempt {state.Attempts}.",
             name);
         return StepResult.Done;
     }
@@ -182,13 +195,19 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
     private StepResult Confirm(RestoreCandidate pick, string name, PickState state)
     {
         if (state.Skip) return StepResult.Done;
-        if (game.SlotHolds(pick.SlotIndex, pick.ItemId, pick.Stain0, pick.Stain1)) return StepResult.Wait;
+        if (Holds(pick)) return StepResult.Wait;
 
         restored++;
         restoredPicks.Add(pick);
-        log.Record(Action, "Done", $"Left dresser slot {pick.SlotIndex}.", name);
+        log.Record(Action, "Done",
+            pick.IsInOutfit ? $"Left the outfit in dresser slot {pick.SlotIndex}." : $"Left dresser slot {pick.SlotIndex}.", name);
         return StepResult.Done;
     }
+
+    // True while the copy is still where the scan saw it: in a slot of its own, or in its outfit.
+    private bool Holds(RestoreCandidate pick) => pick.IsInOutfit
+        ? game.OutfitHolds(pick.SlotIndex, pick.OutfitItemId, pick.OutfitPosition)
+        : game.SlotHolds(pick.SlotIndex, pick.ItemId, pick.Stain0, pick.Stain1);
 
     private StepResult Finish(int picked)
     {

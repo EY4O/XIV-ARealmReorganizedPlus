@@ -59,8 +59,10 @@ public static class SetRegroupPlan
         IEnumerable<SetDefinition> sets,
         IEnumerable<DresserItem> dresserItems,
         IEnumerable<BagPiece> bagPieces,
-        Func<uint, string> nameOf)
+        Func<uint, string> nameOf,
+        Func<uint, bool>? isUnique = null)
     {
+        isUnique ??= _ => false;
         var dresser = dresserItems.ToList();
         var looseByItem = dresser
             .Where(i => !i.IsInOutfit)
@@ -80,7 +82,7 @@ public static class SetRegroupPlan
         var usedDresser = new HashSet<ushort>();
         var usedBags = new HashSet<int>();
         var ordered = sets
-            .Select(set => (Set: set, Draft: Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags)))
+            .Select(set => (Set: set, Draft: Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags, isUnique)))
             .Where(x => x.Draft != null)
             .OrderByDescending(x => x.Draft!.Value.Dresser.Count)
             .ThenByDescending(x => x.Draft!.Value.Bags.Count)
@@ -91,7 +93,7 @@ public static class SetRegroupPlan
         var result = new List<SetCandidate>();
         foreach (var set in ordered)
         {
-            if (Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags) is not { } draft) continue;
+            if (Draft(set, looseByItem, outfitBySet, bagsByItem, usedDresser, usedBags, isUnique) is not { } draft) continue;
             foreach (var piece in draft.Dresser) usedDresser.Add(piece.DresserSlot);
             foreach (var piece in draft.Bags) usedBags.Add(piece.Key);
 
@@ -106,7 +108,7 @@ public static class SetRegroupPlan
     }
 
     private readonly record struct DraftSet(
-        ushort? OutfitSlot, int InOutfit, List<DresserPiece> Dresser, List<BagPiece> Bags, int LeftOut);
+        ushort? OutfitSlot, int InOutfit, List<DresserPiece> Dresser, List<BagPiece> Bags, int LeftOut, int UniqueFromBags);
 
     private static DraftSet? Draft(
         SetDefinition set,
@@ -114,32 +116,51 @@ public static class SetRegroupPlan
         Dictionary<uint, (ushort Slot, HashSet<uint> Pieces)> outfitBySet,
         Dictionary<uint, List<BagPiece>> bagsByItem,
         HashSet<ushort> usedDresser,
-        HashSet<int> usedBags)
+        HashSet<int> usedBags,
+        Func<uint, bool> isUnique)
     {
         var hasOutfit = outfitBySet.TryGetValue(set.SetItemId, out var outfit);
         var dresserPieces = new List<DresserPiece>();
         var bags = new List<BagPiece>();
         var leftOut = 0;
+        var uniqueFromBags = 0;
+        var looseSeen = false;
 
         foreach (var pieceId in set.PieceIds.Where(id => id != 0).Distinct())
         {
             if (hasOutfit && outfit.Pieces.Contains(pieceId)) continue;
 
             var loose = looseByItem.GetValueOrDefault(pieceId)?.FirstOrDefault(i => !usedDresser.Contains(i.SlotIndex));
-            if (loose is { ItemId: not 0 } copy)
+            var carried = bagsByItem.GetValueOrDefault(pieceId)?.Where(p => !usedBags.Contains(p.Key)).ToList();
+            var isCarried = carried is { Count: > 0 };
+            var hasLoose = loose is { ItemId: not 0 };
+            looseSeen |= hasLoose;
+
+            // The game will not take a unique item out of the dresser while one is
+            // carried, so the dresser's copy cannot be the one that goes in. The carried
+            // copy can: it goes straight into the outfit, and the dresser's copy stays
+            // loose, a duplicate for the Duplicates tab.
+            var looseIsStuck = hasLoose && isCarried && isUnique(pieceId);
+
+            if (hasLoose && !looseIsStuck)
             {
+                var copy = loose!.Value;
                 dresserPieces.Add(new DresserPiece(copy.ItemId, copy.SlotIndex, copy.Stain0, copy.Stain1));
                 continue;
             }
 
-            var carried = bagsByItem.GetValueOrDefault(pieceId)?.Where(p => !usedBags.Contains(p.Key)).ToList();
-            if (carried == null || carried.Count == 0) continue;
-            if (carried[0].IsSafe) bags.Add(carried[0]);
-            else leftOut++;
+            if (!isCarried) continue;
+            if (!carried![0].IsSafe)
+            {
+                leftOut++;
+                continue;
+            }
+            bags.Add(carried[0]);
+            if (looseIsStuck) uniqueFromBags++;
         }
 
         // Nothing of this set in the dresser means nothing here to tidy.
-        if (dresserPieces.Count == 0 && !hasOutfit) return null;
+        if (dresserPieces.Count == 0 && !hasOutfit && !looseSeen) return null;
 
         while (dresserPieces.Count + bags.Count > MaxPiecesPerOutfit && bags.Count > 0) bags.RemoveAt(bags.Count - 1);
         while (dresserPieces.Count > MaxPiecesPerOutfit) dresserPieces.RemoveAt(dresserPieces.Count - 1);
@@ -148,7 +169,8 @@ public static class SetRegroupPlan
         if (handed == 0) return null;
         if (!hasOutfit && handed < 2) return null;
 
-        return new DraftSet(hasOutfit ? outfit.Slot : null, hasOutfit ? outfit.Pieces.Count : 0, dresserPieces, bags, leftOut);
+        return new DraftSet(
+            hasOutfit ? outfit.Slot : null, hasOutfit ? outfit.Pieces.Count : 0, dresserPieces, bags, leftOut, uniqueFromBags);
     }
 
     private static string Describe(DraftSet draft)
@@ -157,6 +179,9 @@ public static class SetRegroupPlan
         var dyed = draft.Dresser.Count(p => p.IsDyed) + draft.Bags.Count(p => p.IsDyed);
         if (dyed > 0) notes.Add($"{dyed} dyed {Pieces(dyed)} will lose the dye.");
         if (draft.LeftOut > 0) notes.Add($"{draft.LeftOut} bag {Pieces(draft.LeftOut)} left out (materia or gear set).");
+        if (draft.UniqueFromBags > 0)
+            notes.Add($"{draft.UniqueFromBags} unique {Pieces(draft.UniqueFromBags)} " +
+                      $"{(draft.UniqueFromBags == 1 ? "comes" : "come")} from your bags; the dresser's own copy stays loose.");
         return string.Join(" ", notes);
     }
 

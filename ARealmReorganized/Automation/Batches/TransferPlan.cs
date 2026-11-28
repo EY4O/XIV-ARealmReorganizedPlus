@@ -42,11 +42,12 @@ public sealed class TransferPlan
     // off the list, and whatever it did not get to stays on it.
     public void DresserRunEnded(IEnumerable<RestoreCandidate> restored, IEnumerable<RestoreCandidate> leftOut)
     {
-        var restoredSlots = restored.Select(r => r.SlotIndex).ToHashSet();
-        var leftOutSlots = leftOut.Select(r => r.SlotIndex).ToHashSet();
-        TakenOut += remaining.Count(r => restoredSlots.Contains(r.SlotIndex));
-        LeftOut += remaining.Count(r => leftOutSlots.Contains(r.SlotIndex) && !restoredSlots.Contains(r.SlotIndex));
-        remaining.RemoveAll(r => restoredSlots.Contains(r.SlotIndex) || leftOutSlots.Contains(r.SlotIndex));
+        // By key, not by slot alone: the pieces of an outfit share its slot.
+        var restoredKeys = restored.Select(r => r.Key).ToHashSet();
+        var leftOutKeys = leftOut.Select(r => r.Key).ToHashSet();
+        TakenOut += remaining.Count(r => restoredKeys.Contains(r.Key));
+        LeftOut += remaining.Count(r => leftOutKeys.Contains(r.Key) && !restoredKeys.Contains(r.Key));
+        remaining.RemoveAll(r => restoredKeys.Contains(r.Key) || leftOutKeys.Contains(r.Key));
     }
 
     public void NextCycleStarted() => Cycle++;

@@ -1,4 +1,5 @@
 using System.Numerics;
+using ARealmReorganized.Automation.Batches;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
@@ -29,7 +30,9 @@ internal sealed class ArmoireTab
             var outfitId = main.OutfitOf(itemId);
             if (outfitId == 0) return;
             ImGui.SameLine();
-            MainWindow.TextDisabledWrapped($"in outfit {main.ResolveItemName(outfitId)}, stays there");
+            MainWindow.TextDisabledWrapped(main.OutfitCandidateFor(outfitId) != null
+                ? $"in outfit {main.ResolveItemName(outfitId)}, moves when that outfit is ticked"
+                : $"in outfit {main.ResolveItemName(outfitId)}, stays there");
             return;
         }
 
@@ -60,12 +63,34 @@ internal sealed class ArmoireTab
         }
     }
 
+    // An outfit the armoire can replace gets one tick for all its pieces.
+    private void DrawOutfit(OutfitCandidate outfit)
+    {
+        var picked = main.IsOutfitPicked(outfit.DresserSlot);
+        using (ImRaii.Disabled(main.BatchLocked))
+        {
+            if (ImGui.Checkbox($"##outfit{outfit.DresserSlot}", ref picked)) main.SetOutfitPicked(outfit.DresserSlot, picked);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(
+                "A ticked outfit is taken apart: its pieces move to your inventory, then into the armoire.\n" +
+                "A piece the armoire holds already stays in your bags, for the Discard copies batch.");
+
+        ImGui.SameLine();
+        ImGui.TextUnformatted(outfit.Name);
+        main.TryOnSetOnRightClick(outfit.SetItemId);
+        if (outfit.Note.Length == 0) return;
+        ImGui.SameLine();
+        MainWindow.TextDisabledWrapped(outfit.Note);
+    }
+
     public void Draw()
     {
         main.DrawCabinetUnavailableBanner();
 
         var storable = main.StorableCandidates;
-        if (storable.Count == 0)
+        var outfits = main.OutfitCandidates;
+        if (storable.Count == 0 && outfits.Count == 0)
         {
             MainWindow.TextDisabledWrapped("Nothing in your dresser is currently armoire-eligible.");
             return;
@@ -73,10 +98,20 @@ internal sealed class ArmoireTab
 
         main.DrawTransferPickControls();
         using var list = ImRaii.Child("##armoirelist", Vector2.Zero);
-        if (list)
+        if (!list) return;
+
+        if (outfits.Count > 0
+            && ImGui.CollapsingHeader($"Outfits the armoire can replace ({outfits.Count})###outfitsToArmoire", ImGuiTreeNodeFlags.DefaultOpen))
         {
-            foreach (var id in storable)
-                DrawItem(id);
+            MainWindow.TextDisabledWrapped(
+                "The armoire can hold every piece of these outfits, so taking one apart frees its dresser slot. " +
+                "To make an outfit again costs one glamour prism for each piece.");
+            foreach (var outfit in outfits)
+                DrawOutfit(outfit);
+            ImGui.Spacing();
         }
+
+        foreach (var id in storable)
+            DrawItem(id);
     }
 }

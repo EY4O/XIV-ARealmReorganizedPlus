@@ -31,6 +31,11 @@ public sealed class BatchPreview
 
     // True for a batch that cannot be undone; its start button is drawn as a danger.
     public bool Destructive { get; init; }
+
+    // For a preview that something else is waiting on: called once the run has started,
+    // or when the window was closed, or its preview replaced, without a start.
+    public Action? Started { get; init; }
+    public Action? Cancelled { get; init; }
 }
 
 // The one approval before a batch runs: the full list of moves, what could stop it, and
@@ -40,6 +45,14 @@ public sealed class BatchPreviewWindow : ThemedWindow
     private const string WindowId = "###ARRPlusBatchPreview";
 
     private BatchPreview? preview;
+    private bool started;
+
+    // Closed by Cancel, by its own close button or from outside: not approved, unless
+    // the close is the one that follows a start.
+    public override void OnClose()
+    {
+        if (!started) preview?.Cancelled?.Invoke();
+    }
 
     public BatchPreviewWindow() : base($"Batch preview{WindowId}", ImGuiWindowFlags.NoCollapse)
     {
@@ -54,6 +67,9 @@ public sealed class BatchPreviewWindow : ThemedWindow
 
     public void Show(BatchPreview batch)
     {
+        // A preview that is replaced while still open was not approved.
+        if (IsOpen && !started) preview?.Cancelled?.Invoke();
+        started = false;
         preview = batch;
         WindowName = $"Batch preview: {batch.Title}{WindowId}";
         IsOpen = true;
@@ -82,7 +98,12 @@ public sealed class BatchPreviewWindow : ThemedWindow
         {
             var label = $"{batch.StartLabel}###start";
             var pressed = batch.Destructive ? Theme.DangerButton(label, buttonSize) : Theme.PrimaryButton(label, buttonSize);
-            if (pressed && batch.Start()) IsOpen = false;
+            if (pressed && batch.Start())
+            {
+                started = true;
+                IsOpen = false;
+                batch.Started?.Invoke();
+            }
         }
         ImGui.SameLine();
         if (ImGui.Button("Cancel", buttonSize)) IsOpen = false;

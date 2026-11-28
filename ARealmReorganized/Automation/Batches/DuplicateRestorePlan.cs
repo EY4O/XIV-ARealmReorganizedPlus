@@ -4,17 +4,26 @@ using ARealmReorganized.Logic;
 
 namespace ARealmReorganized.Automation.Batches;
 
-// One loose dresser copy of a duplicated item that the player could take out, and whether
-// it starts ticked.
+// One dresser copy that the player could take out, and whether it starts ticked. Mostly a
+// loose copy in a slot of its own. It can also be a piece folded into an outfit: then
+// SlotIndex is the outfit's slot, OutfitItemId is the outfit, and OutfitPosition is where
+// the piece sits in the set's own list of pieces, which is how the game tells them apart.
 public sealed record RestoreCandidate(
     uint ItemId,
     ushort SlotIndex,
     byte Stain0,
     byte Stain1,
     bool SelectedByDefault,
-    string Note)
+    string Note,
+    uint OutfitItemId = 0,
+    int OutfitPosition = -1)
 {
     public bool IsDyed => Stain0 != 0 || Stain1 != 0;
+
+    public bool IsInOutfit => OutfitItemId != 0;
+
+    // What tells one copy from another: the pieces of an outfit share its slot.
+    public (ushort Slot, int Position) Key => (SlotIndex, OutfitPosition);
 }
 
 // Decides which dresser copies of a duplicated item are worth taking out.

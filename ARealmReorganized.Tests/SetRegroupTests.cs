@@ -21,6 +21,74 @@ public class SetRegroupPlanTests
         IEnumerable<SetDefinition> sets, IEnumerable<DresserItem> dresser, IEnumerable<BagPiece>? bags = null) =>
         SetRegroupPlan.Candidates(sets, dresser, bags ?? [], id => $"Set {id}");
 
+    // The game keeps a unique item in the dresser while one is carried, so for such a
+    // piece the carried copy is the one that can go into the outfit.
+    [Fact]
+    public void ACarriedCopyOfAUniquePieceGoesInInsteadOfTheDressersStuckCopy()
+    {
+        var plan = SetRegroupPlan.Candidates(
+            [FiveSet],
+            [InOutfit(103, 40), InOutfit(104, 40), InOutfit(105, 40), Loose(101, 1), Loose(102, 2)],
+            [Bag(101, 7), Bag(102, 8)],
+            id => $"Set {id}",
+            isUnique: _ => true);
+
+        var set = Assert.Single(plan);
+        Assert.Equal((ushort)40, set.OutfitSlot);
+        Assert.Empty(set.DresserPieces);
+        Assert.Equal([101u, 102u], set.BagPieces.Select(p => p.ItemId));
+        Assert.Equal(5, set.PiecesAfter);
+        Assert.Contains("2 unique pieces come from your bags", set.Note);
+    }
+
+    [Fact]
+    public void AUniquePieceThatIsNotCarriedStillComesOutOfTheDresser()
+    {
+        var plan = SetRegroupPlan.Candidates(
+            [FiveSet], [Loose(101, 1), Loose(102, 2)], [], id => $"Set {id}", isUnique: _ => true);
+
+        Assert.Equal([101u, 102u], Assert.Single(plan).DresserPieces.Select(p => p.ItemId));
+    }
+
+    [Fact]
+    public void APieceThatIsNotUniqueStillComesOutOfTheDresserWhenACopyIsCarried()
+    {
+        var plan = SetRegroupPlan.Candidates(
+            [FiveSet], [Loose(101, 1), Loose(102, 2)], [Bag(101, 7)], id => $"Set {id}", isUnique: _ => false);
+
+        var set = Assert.Single(plan);
+        Assert.Equal([101u, 102u], set.DresserPieces.Select(p => p.ItemId));
+        Assert.Empty(set.BagPieces);
+    }
+
+    [Fact]
+    public void CarriedUniquePiecesMakeANewOutfitWhenTheDressersCopiesAreStuck()
+    {
+        var plan = SetRegroupPlan.Candidates(
+            [FiveSet], [Loose(101, 1), Loose(102, 2)], [Bag(101, 7), Bag(102, 8)], id => $"Set {id}", isUnique: _ => true);
+
+        var set = Assert.Single(plan);
+        Assert.Null(set.OutfitSlot);
+        Assert.Empty(set.DresserPieces);
+        Assert.Equal(2, set.BagPieces.Count);
+    }
+
+    [Fact]
+    public void ACarriedUniquePieceWithMateriaIsLeftOutAndTheDresserCopyStays()
+    {
+        var plan = SetRegroupPlan.Candidates(
+            [FiveSet],
+            [InOutfit(103, 40), Loose(101, 1), Loose(102, 2)],
+            [Bag(101, 7, materia: 1)],
+            id => $"Set {id}",
+            isUnique: id => id == 101);
+
+        var set = Assert.Single(plan);
+        Assert.Equal([102u], set.DresserPieces.Select(p => p.ItemId));
+        Assert.Empty(set.BagPieces);
+        Assert.Equal(1, set.BagPiecesLeftOut);
+    }
+
     [Fact]
     public void ACompleteSetLooseInTheDresserBecomesANewOutfit()
     {

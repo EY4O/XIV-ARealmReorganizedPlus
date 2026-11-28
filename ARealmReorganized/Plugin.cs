@@ -20,7 +20,7 @@ using Dalamud.Plugin.Services;
 
 namespace ARealmReorganized;
 
-public sealed class Plugin : IDalamudPlugin
+public sealed partial class Plugin : IDalamudPlugin
 {
     public const string Name = "A Realm Reorganized+";
     private const string MainCommand = "/arr";
@@ -442,10 +442,26 @@ public sealed class Plugin : IDalamudPlugin
 
     // What the preview window shows, and starts, for the dresser half of the move to the
     // armoire. The armoire half is started from the main window once the player is there.
-    public BatchPreview PreviewDresserToArmoire(IReadOnlyList<RestoreCandidate> picks) => new()
+    public BatchPreview PreviewDresserToArmoire(IReadOnlyList<RestoreCandidate> picks)
     {
+        var outfits = picks.Where(p => p.IsInOutfit).Select(p => p.SlotIndex).Distinct().Count();
+        var outfitPieces = picks.Count(p => p.IsInOutfit);
+
+        // Pieces out of an outfit that the armoire holds already: they cannot go in again.
+        var spare = picks.Where(p => p.IsInOutfit && Cabinet.IsAlreadyStored(p.ItemId)).Select(p => p.Key).ToHashSet();
+        var spareCaution = spare.Count == 0 ? null
+            : $"{spare.Count} of these {(spare.Count == 1 ? "is a spare copy" : "are spare copies")}: the armoire holds " +
+              $"{(spare.Count == 1 ? "it" : "them")} already. {(spare.Count == 1 ? "It stays" : "They stay")} in your bags, " +
+              "for the Discard copies batch in the Duplicates tab.";
+
+        return new BatchPreview
+        {
         Title = OpensWindows ? "dresser to the armoire" : "dresser to the armoire, stage 1 of 2",
         Summary = $"{Moves(picks.Count)} from the Glamour Dresser to your inventory. " +
+                  (outfits == 0 ? ""
+                      : $"{outfitPieces} of them come out of {outfits} {(outfits == 1 ? "outfit" : "outfits")}, which " +
+                        $"frees {(outfits == 1 ? "its dresser slot" : "their dresser slots")}; to make an outfit again " +
+                        "costs one glamour prism for each piece. ") +
                   (OpensWindows
                       ? "Then the plugin closes the dresser, opens the armoire and stores them there. If they do not all " +
                         "fit in one go, it goes back to the dresser for the rest, cycle after cycle, with no further " +
@@ -453,9 +469,13 @@ public sealed class Plugin : IDalamudPlugin
                       : "Then you open the armoire, and the plugin stores them there. If they do not all fit in one go, " +
                         "the main window leads you through further cycles for the rest. Nothing is discarded."),
         Rows = picks
-            .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed))
+            .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed || spare.Contains(p.Key)))
             .ToList(),
-        Check = () => CheckDresserRestore(picks.Select(p => p.ItemId).ToList()),
+        Check = () =>
+        {
+            var state = CheckDresserRestore(picks.Select(p => p.ItemId).ToList());
+            return spareCaution == null ? state : state with { Caution = spareCaution };
+        },
         Start = () =>
         {
             var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
@@ -464,7 +484,8 @@ public sealed class Plugin : IDalamudPlugin
             TransferPlan = new TransferPlan(picks);
             return true;
         },
-    };
+        };
+    }
 
     // How many items from the dresser stage are waiting in the bags for the armoire.
     public int PendingArmoireCount => pendingArmoire.Count;
@@ -584,7 +605,12 @@ public sealed class Plugin : IDalamudPlugin
         if (dresserStage is { } stage)
         {
             dresserStage = null;
-            foreach (var moved in stage.Restored) pendingArmoire.Add(moved.ItemId);
+            // Only what the armoire can still take waits for it. A piece out of an outfit
+            // that the armoire holds already is a spare copy: it stays in the bags.
+            foreach (var moved in stage.Restored)
+            {
+                if (Cabinet.IsStorable(moved.ItemId)) pendingArmoire.Add(moved.ItemId);
+            }
             TransferPlan?.DresserRunEnded(stage.Restored, stage.LeftOut);
         }
         else if (pendingArmoire.Count > 0)
@@ -738,7 +764,8 @@ public sealed class Plugin : IDalamudPlugin
 
     // What the preview window shows, and starts, for discarding carried copies of items
     // the armoire already holds. This is the one batch that destroys something.
-    public BatchPreview PreviewArmoireDiscard(IReadOnlyList<DiscardCandidate> picks)
+    public BatchPreview PreviewArmoireDiscard(
+        IReadOnlyList<DiscardCandidate> picks, Action? started = null, Action? cancelled = null)
     {
         var withMateria = picks.Count(p => p.Item.MateriaCount > 0);
         var dyed = picks.Count(p => p.Item.IsDyed);
@@ -759,6 +786,8 @@ public sealed class Plugin : IDalamudPlugin
             },
             StartLabel = "Discard",
             Destructive = true,
+            Started = started,
+            Cancelled = cancelled,
         };
     }
 
@@ -831,6 +860,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         WatchForInterruptions();
         ContinuePlan();
+        ContinueTidy();
         Runner.Tick();
         Probe.Tick();
         FittingRoom.Tick();

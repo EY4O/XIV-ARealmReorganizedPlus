@@ -42,6 +42,8 @@ dotnet test ARealmReorganized.sln
 | `DresserToArmoirePlanTests` | Which dresser copies go to the armoire; what stage 1 hands to stage 2 |
 | `TransferPlanTests` | The approved list behind a dresser-to-armoire move across its cycles: what is left, taken out, kept by the game |
 | `SetRegroupTests` | Which sets become outfits and from which pieces; the outfit sequence, prisms and halts |
+| `OutfitToArmoirePlanTests`, `OutfitRestoreTests` | Which outfits the armoire can replace; taking their pieces out one at a time, refusals, halts, and what waits for the next cycle |
+| `TidyPlanTests` | The order of the tidy plan's stages, and which items each stage takes |
 | `RoomStepsTests` | Opening and closing the Glamour Dresser and the armoire: one click each, the other window closed first, reach, and halts |
 | `ArmoireDiscardTests` | Which carried copies of armoire-held items are offered for discarding; the discard sequence and every guard that keeps a copy; the Grand Company rule |
 | `MateriaRetrieveBatchTests` | The retrieval sequence, its window check, and the retrieved or lost result |
