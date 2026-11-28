@@ -16,6 +16,19 @@ public static class WhatsNew
     // Newest first.
     public static readonly IReadOnlyList<VersionNotes> All =
     [
+        new(new Version(1, 1, 0),
+        [
+            "A keep list: the lock at the end of a row keeps that item out of every batch and plan.",
+            "A unique item that you carry has no tick after the scan, and its row says where the other copy is.",
+            "Discard copies opens the Inventory window itself and sets the game's tick for unique or untradable items.",
+            "Retrieve materia opens the Inventory window itself too.",
+            "An outfit that the game refuses is asked for again. If its pieces were in your bags, the set is then skipped and the batch goes on.",
+            "After a run with a problem, the plugin saves the log of that run to a file by itself.",
+            "The run summary shows a game message only as the reason for an item that did not move.",
+            "This window shows the changes one time after an update. The About tab opens it again.",
+            "The Ko-fi button is now at the right end of the tab row.",
+            "On a client that is not English, the discard confirmation is read with the game's own text. This is not tested.",
+        ]),
         new(new Version(1, 0, 0),
         [
             "Batches move gear between the Glamour Dresser, the Armoire and your bags on one approval, with a preview first.",

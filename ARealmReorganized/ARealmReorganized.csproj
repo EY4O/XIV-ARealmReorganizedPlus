@@ -4,7 +4,7 @@
     <AssemblyName>ARealmReorganizedPlus</AssemblyName>
     <RootNamespace>ARealmReorganized</RootNamespace>
     <Authors>Looneth, Nepharyas</Authors>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Description>Finds what to clean up across the Glamour Dresser, the Armoire and your bags, and moves it in batches. A fork of A Realm Reorganized by Nepharyas.</Description>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
