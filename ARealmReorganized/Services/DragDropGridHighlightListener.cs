@@ -20,7 +20,9 @@ internal abstract unsafe class DragDropGridHighlightListener(
         {
             var slotComponent = slotPointer.Value;
             if (slotComponent == null) continue;
-            SetSlotColor((AtkComponentBase*)slotComponent, Highlighter.ResolveOutsideColor(ReadIconId(slotComponent)));
+            var iconId = ReadIconId(slotComponent);
+            SetSlotColor((AtkComponentBase*)slotComponent, Highlighter.ResolveOutsideColor(iconId));
+            SetSlotBadge((AtkComponentBase*)slotComponent, Highlighter.ResolveBadge(iconId));
         }
     }
 

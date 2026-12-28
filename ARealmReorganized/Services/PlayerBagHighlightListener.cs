@@ -71,6 +71,7 @@ internal sealed unsafe class PlayerBagHighlightListener : AddonHighlightListener
             var slotItemId = ReadItemIdAtDisplayIndex(sorter, inventory, displayIndex);
             displayIndex++;
             SetSlotColor((AtkComponentBase*)slotPointer.Value, Highlighter.ResolveOutsideColorByItemId(slotItemId));
+            SetSlotBadge((AtkComponentBase*)slotPointer.Value, Highlighter.ResolveBadgeByItemId(slotItemId));
         }
     }
 

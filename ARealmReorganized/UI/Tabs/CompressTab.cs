@@ -74,6 +74,7 @@ internal sealed class CompressTab
                 : "Ticked sets are stored as an outfit. Loose dresser pieces come out to your inventory first.");
 
         ImGui.SameLine();
+        main.DrawSetIcon(candidate.SetItemId);
         ImGui.TextUnformatted(candidate.Name);
         main.TryOnSetOnRightClick(candidate.SetItemId);
         if (kept) MainWindow.DrawKeptMark();

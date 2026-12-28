@@ -241,9 +241,11 @@ The settings window has these parts:
 - **Keep list** — the items you locked, each with a button that takes it off the list.
 - **Pace** — the **Shortest** and **Longest wait between moves**, from one to five seconds.
 - **Stop** — a **Stop hotkey** that halts a run from the keyboard, even with the plugin's windows closed.
-- **Interface** — **Use the plugin theme**, **Show a summary after each run**, **Save the log after a problem**, **Show what's new after an update**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
+- **Interface** — **Use the plugin theme**, **Show a summary after each run**, **Show owned state on item tooltips**, **Save the log after a problem**, **Show what's new after an update**, the **Accent colour**, and a **Custom colour**. With the theme off, the windows use Dalamud's own styling and **STOP** stays red.
 
 After an update, a **What's new** window says what changed, one time, when you open the main window. The **About** tab's **What's new** button opens it again.
+
+**Tooltip line.** The game's item tooltip gets one line for an item the armoire can hold, or that is a piece of an outfit set: *in the armoire* (green), *owned* with the place (blue), or *not owned* (amber). It shows wherever the game shows the tooltip, so also for an item you do not carry: in a shop, on the market board, in the Item Search List, on a chat link. The places are the armoire, the Glamour Dresser and its outfits, your bags, the Armoury Chest, the saddlebag and your retainers, each as the plugin last saw it.
 
 Limits and pace are locked while a run is going.
 </details>

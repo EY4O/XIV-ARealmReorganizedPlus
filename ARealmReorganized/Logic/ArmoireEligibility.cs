@@ -35,5 +35,8 @@ public sealed class ArmoireEligibility
 
     public IEnumerable<uint> AllCabinetIds() => itemToCabinetId.Values;
 
+    // Every item the armoire can hold.
+    public IEnumerable<uint> AllItemIds() => itemToCabinetId.Keys;
+
     public int Count => itemToCabinetId.Count;
 }

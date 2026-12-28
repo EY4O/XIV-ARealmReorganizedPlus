@@ -228,6 +228,7 @@ public sealed class CollectionWindow : ThemedWindow
 
     private void DrawPiece(CollectionPiece piece)
     {
+        plugin.MainWindow.DrawItemIcon(piece.ItemId);
         ImGui.TextUnformatted(plugin.MainWindow.ResolveItemName(piece.ItemId));
         plugin.MainWindow.TryOnOnRightClick(piece.ItemId);
         ImGui.SameLine();
@@ -275,6 +276,7 @@ public sealed class CollectionWindow : ThemedWindow
 
         foreach (var item in shopping)
         {
+            plugin.MainWindow.DrawItemIcon(item.ItemId);
             ImGui.TextUnformatted(plugin.MainWindow.ResolveItemName(item.ItemId));
             plugin.MainWindow.TryOnOnRightClick(item.ItemId);
             ImGui.SameLine();

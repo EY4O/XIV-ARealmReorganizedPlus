@@ -82,6 +82,7 @@ internal sealed class DuplicatesTab
             if (dresserCopy.IsInOutfit) continue;
             DrawPick(dresserCopy.SlotIndex, kept);
             ImGui.SameLine();
+            main.DrawItemIcon(item.ItemId);
             DrawDyeSwatch(dresserCopy.Stain0, dresserCopy.SlotIndex * 2);
             ImGui.SameLine(0, 2);
             DrawDyeSwatch(dresserCopy.Stain1, dresserCopy.SlotIndex * 2 + 1);
@@ -101,6 +102,7 @@ internal sealed class DuplicatesTab
         {
             DrawDiscardPick(candidate, kept);
             ImGui.SameLine();
+            main.DrawItemIcon(item.ItemId);
             ImGui.TextUnformatted(name);
             main.TryOnOnRightClick(item.ItemId);
             if (kept) MainWindow.DrawKeptMark();
@@ -117,6 +119,7 @@ internal sealed class DuplicatesTab
         // Nothing to take out or discard, so nothing to tick: indent to line up with the rest.
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
         ImGui.AlignTextToFramePadding();
+        main.DrawItemIcon(item.ItemId);
         ImGui.TextUnformatted(name);
         main.TryOnOnRightClick(item.ItemId);
         if (kept) MainWindow.DrawKeptMark();

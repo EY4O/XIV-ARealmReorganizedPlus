@@ -234,6 +234,29 @@ public sealed class ConfigWindow : ThemedWindow
                         c.ShowRunSummary = on;
                         return true;
                     });
+                if (Plugin.BadgesLive)
+                changed |= Row("Show armoire badges on item icons",
+                    "A badge on the corner of an item's icon: a green check mark when the armoire holds the item, an " +
+                    "amber dot when the armoire can hold it but does not hold it yet. It shows in the game's own " +
+                    "windows (bags, Armoury Chest, saddlebag, retainer, Glamour Dresser) and in this plugin's lists.",
+                    () =>
+                    {
+                        var on = c.ShowCollectBadges;
+                        if (!ImGui.Checkbox("##showCollectBadges", ref on)) return false;
+                        c.ShowCollectBadges = on;
+                        return true;
+                    });
+                changed |= Row("Show owned state on item tooltips",
+                    "The game's item tooltip gets one line for an item the armoire can hold or that is a piece of an " +
+                    "outfit set: in the armoire (green), owned in another place and where (blue), or not owned (amber). " +
+                    "It shows wherever the game shows the tooltip: shops, the market board, chat links.",
+                    () =>
+                    {
+                        var on = c.ShowOwnedOnTooltips;
+                        if (!ImGui.Checkbox("##showOwnedOnTooltips", ref on)) return false;
+                        c.ShowOwnedOnTooltips = on;
+                        return true;
+                    });
                 changed |= Row("Save the log after a problem",
                     "When a run halts, ends early or leaves an item that did not move, the plugin writes that run's " +
                     $"log to a text file next to the plugin. It keeps the {LogFile.AutoKept} newest of these files. " +

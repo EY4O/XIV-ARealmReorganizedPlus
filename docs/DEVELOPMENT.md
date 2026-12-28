@@ -37,6 +37,8 @@ dotnet test ARealmReorganized.sln
 | `EngineTests` | Task runner, halt switch, pacer, log and a paced run |
 | `PickListTests` | The ticks of a tab: the scan's own, one at a time, and all at once |
 | `RunSummaryTests` | The summary of a run or a plan, read off its log lines: totals, a section per run or stage, the items that did not go as asked, which game messages belong to them, and when a run counts as one with a problem |
+| `CollectStateTests` | Which badge an item gets from what the armoire can hold and holds, the badge of an outfit from its pieces, and items that share one icon |
+| `OwnMarkTests` | The line an item's tooltip gets: in the armoire, owned and where, or not owned; which items get none; the item number of a tooltip |
 | `LogFileTests` | The lines and names of a saved log, and which of the plugin's own files are old enough to delete |
 | `WhatsNewTests` | When the notes of a version are due, which versions the window lists, and that every version has notes |
 | `RunProgressTests` | Progress counted in items, the estimate of the time left and how it is worded |
@@ -56,6 +58,10 @@ dotnet test ARealmReorganized.sln
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
 
 The tests cannot start the game. Anything that touches it needs a manual check in game after a change.
+
+## Armoire badges, on hold
+
+The code for a badge on item icons is in the repository but switched off: `Plugin.BadgesLive` is `false`. With it off there is no badge in a game window (`SlotBadge`), no icon in the plugin's lists (`ItemIcon`), no legend line, no setting and no `/arr badges` command. Set it to `true` to work on them again. `CollectStateTests` covers the rule for the badge. The tooltip line (`ItemTooltipMarker`, `OwnMark`) is a different function and is on.
 
 ## The probe
 

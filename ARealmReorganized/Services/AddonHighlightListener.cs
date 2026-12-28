@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using ARealmReorganized.Logic;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -25,6 +26,23 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
     // (hidden) until the window goes away.
     private readonly Dictionary<nint, SlotOutline> outlines = [];
     private bool creationFailureLogged;
+
+    // The same for the armoire badge of a slot.
+    private readonly Dictionary<nint, SlotBadge> badges = [];
+    private bool badgeFailureLogged;
+
+    // For the check command, over all windows: how many slots were asked to show a
+    // badge, how many badges were made, and why the last one could not be.
+    internal static int BadgesAsked { get; private set; }
+    internal static int BadgesMade { get; private set; }
+    internal static int SlotsWithoutGlow { get; private set; }
+    internal static string LastBadgeProblem { get; private set; } = "";
+
+    // By window: how many of its slots showed a badge the last time it was drawn.
+    internal static Dictionary<string, (int Slots, int Check, int Dot)> BadgesByWindow { get; } = new();
+    private int slotsThisDraw;
+    private int checksThisDraw;
+    private int dotsThisDraw;
 
     protected InventoryHighlighter Highlighter { get; }
 
@@ -51,7 +69,9 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
         if (!Highlighter.OutlinesReady) return;
         var addon = (AtkUnitBase*)args.Addon.Address;
         if (addon == null) return;
+        slotsThisDraw = checksThisDraw = dotsThisDraw = 0;
         ApplyHighlights(addon, args.AddonName);
+        BadgesByWindow[args.AddonName] = (slotsThisDraw, checksThisDraw, dotsThisDraw);
     }
 
     // The addon is being torn down; free our nodes while it's still alive (this handler
@@ -89,6 +109,59 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
         outline.Show(color.Value);
     }
 
+    // The badge of a slot: None hides it, which is what clears a stale badge when the
+    // slot's item changes or the badges are turned off.
+    protected void SetSlotBadge(AtkComponentBase* slotComponent, CollectState state)
+    {
+        if (slotComponent == null) return;
+        var slotKey = (nint)slotComponent;
+        slotsThisDraw++;
+
+        if (state == CollectState.None)
+        {
+            if (badges.TryGetValue(slotKey, out var existing)) existing.Hide();
+            return;
+        }
+        if (state == CollectState.Collected) checksThisDraw++;
+        else dotsThisDraw++;
+
+        if (!badges.TryGetValue(slotKey, out var badge))
+        {
+            BadgesAsked++;
+            var gameGlow = FindGlowNode(slotComponent);
+            if (gameGlow == null)
+            {
+                SlotsWithoutGlow++;
+                return;
+            }
+            badge = TryCreateBadge(gameGlow);
+            if (badge is null) return;
+            badges[slotKey] = badge;
+            BadgesMade++;
+        }
+        badge.Show(state);
+    }
+
+    private SlotBadge? TryCreateBadge(AtkResNode* gameGlow)
+    {
+        try
+        {
+            return new SlotBadge(gameGlow);
+        }
+        catch (Exception exception)
+        {
+            LastBadgeProblem = $"{exception.GetType().Name}: {exception.Message}";
+            if (!badgeFailureLogged)
+            {
+                Service.Log.Error(exception, "Couldn't add a slot badge, skipping.");
+                Service.ChatGui.PrintError(
+                    $"The armoire badge could not be added to a game window: {LastBadgeProblem}", Plugin.Name, null);
+            }
+            badgeFailureLogged = true;
+            return null;
+        }
+    }
+
     // A window that refuses our node would otherwise throw on every draw; log it once and
     // leave that slot alone.
     private SlotOutline? TryCreateOutline(AtkResNode* gameGlow)
@@ -109,6 +182,8 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
     {
         foreach (var outline in outlines.Values) outline.Dispose();
         outlines.Clear();
+        foreach (var badge in badges.Values) badge.Dispose();
+        badges.Clear();
         OnMarksCleared();
     }
 

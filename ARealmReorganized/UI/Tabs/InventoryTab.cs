@@ -98,6 +98,7 @@ internal sealed class InventoryTab
                 : $"{candidate.Note}\nNot ticked by default.");
 
         ImGui.SameLine();
+        main.DrawItemIcon(candidate.Item.ItemId);
         ImGui.TextUnformatted(main.ResolveItemName(candidate.Item.ItemId));
         main.TryOnOnRightClick(candidate.Item.ItemId);
         if (kept) MainWindow.DrawKeptMark();

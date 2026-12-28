@@ -28,6 +28,7 @@ internal sealed class ArmoireTab
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
             ImGui.AlignTextToFramePadding();
+            main.DrawItemIcon(itemId);
             ImGui.TextUnformatted(main.ResolveItemName(itemId));
             main.TryOnOnRightClick(itemId);
             if (kept) MainWindow.DrawKeptMark();
@@ -57,6 +58,7 @@ internal sealed class ArmoireTab
                 : "Ticked items move from the dresser to your inventory, then into the armoire.");
 
         ImGui.SameLine();
+        main.DrawItemIcon(itemId);
         ImGui.TextUnformatted(main.ResolveItemName(itemId));
         main.TryOnOnRightClick(itemId);
         if (kept) MainWindow.DrawKeptMark();
@@ -94,6 +96,7 @@ internal sealed class ArmoireTab
                   "A piece the armoire holds already stays in your bags, for the Discard copies batch.");
 
         ImGui.SameLine();
+        main.DrawSetIcon(outfit.SetItemId);
         ImGui.TextUnformatted(outfit.Name);
         main.TryOnSetOnRightClick(outfit.SetItemId);
         if (kept) MainWindow.DrawKeptMark();

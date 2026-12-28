@@ -840,13 +840,52 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         return resolved;
     }
 
-    private static void DrawHighlightLegend()
+    private void DrawHighlightLegend()
     {
         TextDisabledWrapped("Open your dresser / bags / armoury / saddlebag / retainer, slots in these colors:");
         DrawLegendRow(InventoryHighlighter.DresserToArmoireColor, "in your dresser, can move to the armoire");
         DrawLegendRow(InventoryHighlighter.OutsideToArmoireColor, "in bags / armoury / saddlebag / retainer, can move to the armoire");
         DrawLegendRow(InventoryHighlighter.SetCompletionColor, "would complete a partial dresser set if put into the dresser");
+        if (plugin.BadgesOn)
+        {
+            DrawBadgeLegend(CollectState.Collected, "the armoire holds it");
+            ImGui.SameLine(0, ImGui.GetStyle().ItemSpacing.X * 2);
+            DrawBadgeLegend(CollectState.NotCollected, "the armoire can hold it, but does not yet");
+        }
         ImGui.Spacing();
+    }
+
+    private static void DrawBadgeLegend(CollectState state, string text)
+    {
+        var size = ImGui.GetFontSize();
+        var topLeft = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(new Vector2(size, size));
+        ItemIcon.DrawBadge(topLeft, size * 2f, state);
+        ImGui.SameLine();
+        ImGui.TextDisabled(text);
+    }
+
+    // An item's icon at the start of a row, with its armoire badge, and the row goes on
+    // beside it. With the badges turned off there is no icon either: the rows stay as
+    // they were.
+    internal void DrawItemIcon(uint itemId)
+    {
+        if (!plugin.BadgesOn) return;
+        var state = plugin.CollectStateOf(itemId);
+        ItemIcon.Draw(itemId, state, ImGui.GetFrameHeight(), CollectStates.Tip(state));
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+    }
+
+    // The same for an outfit or a set: the icon of the outfit itself, and the badge that
+    // its pieces give it.
+    internal void DrawSetIcon(uint setItemId)
+    {
+        if (!plugin.BadgesOn) return;
+        var state = plugin.CollectStateOfSet(setItemId);
+        ItemIcon.Draw(setItemId, state, ImGui.GetFrameHeight(), CollectStates.GroupTip(state));
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
     }
 
     private static void DrawLegendRow(Vector4 color, string text)
@@ -886,6 +925,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal void DrawItemRow(InventoryEntry entry)
     {
         var name = ResolveItemName(entry.ItemId);
+        DrawItemIcon(entry.ItemId);
         ImGui.TextUnformatted(entry.IsHq ? $"{name} HQ" : name);
         TryOnOnRightClick(entry.ItemId);
     }

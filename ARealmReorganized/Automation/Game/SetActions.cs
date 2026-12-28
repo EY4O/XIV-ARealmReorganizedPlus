@@ -79,6 +79,13 @@ internal sealed unsafe class SetActions : ISetActions
         }
     }
 
+    // True for an item that is a piece of some outfit set.
+    public bool IsSetPiece(uint itemId)
+    {
+        _ = Sets;
+        return setPieceIds != null && setPieceIds.Contains(itemId);
+    }
+
     // Every carried item that is a piece of some set.
     public IReadOnlyList<BagPiece> ReadBagPieces()
     {

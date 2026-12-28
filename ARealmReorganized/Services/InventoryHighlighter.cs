@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Linq;
 using System.Threading.Tasks;
+using ARealmReorganized.Logic;
 using Dalamud.Plugin;
 using KamiToolKit;
 using LuminaItem = Lumina.Excel.Sheets.Item;
@@ -18,6 +20,10 @@ namespace ARealmReorganized.Services;
 // Windows that only expose a slot's icon match by icon id, so NQ/HQ pairs sharing an
 // icon both light up; fine for glam gear where icons are unique enough. The bags know
 // exact item ids and match those directly.
+//
+// It also answers "which badge does this slot get": a check mark for an item the armoire
+// holds, a dot for one the armoire can hold and does not. That needs no scan: it is
+// asked of the armoire itself each time, so a badge follows a store or a discard at once.
 internal sealed class InventoryHighlighter : IDisposable
 {
     // The legend in the main window draws swatches in these same colors, so they're
@@ -34,11 +40,25 @@ internal sealed class InventoryHighlighter : IDisposable
     private readonly HashSet<uint> setCompletionItems = [];
     private readonly List<AddonHighlightListener> listeners;
 
+    // The items the armoire can hold, by their icon, for the windows that only show an
+    // icon; what the armoire has to do with an item; and whether badges are wanted.
+    private readonly Dictionary<int, List<uint>> armoireItemsByIcon = [];
+    private Func<uint, CollectState> collectStateOf = _ => CollectState.None;
+    private Func<bool> badgesWanted = () => false;
+
     // The outline nodes come from KamiToolKit, which finishes setting itself up a few
     // frames after load. Until then the listeners draw nothing rather than half-set-up nodes.
     private readonly Task toolkitSetup;
 
     internal bool OutlinesReady => toolkitSetup.IsCompletedSuccessfully;
+
+    // For the check command.
+    internal string ToolkitState =>
+        toolkitSetup.IsCompletedSuccessfully ? "ready"
+        : toolkitSetup.IsFaulted ? $"failed ({toolkitSetup.Exception?.GetBaseException().Message})"
+        : "not ready yet";
+
+    internal int ArmoireIcons => armoireItemsByIcon.Count;
 
     public InventoryHighlighter(IDalamudPluginInterface pluginInterface)
     {
@@ -78,6 +98,36 @@ internal sealed class InventoryHighlighter : IDisposable
         BuildIconSet(outsideToArmoireIcons, outsideToArmoireItems);
         BuildIconSet(setCompletionIcons, setCompletionItems);
     }
+
+    public void UseBadges(IEnumerable<uint> armoireItemIds, Func<uint, CollectState> stateOf, Func<bool> wanted)
+    {
+        armoireItemsByIcon.Clear();
+        var itemSheet = Service.DataManager.GetExcelSheet<LuminaItem>();
+        if (itemSheet is not null)
+        {
+            foreach (var itemId in armoireItemIds)
+            {
+                var row = itemSheet.GetRowOrDefault(itemId);
+                if (row is null || row.Value.Icon == 0) continue;
+                var iconId = (int)row.Value.Icon;
+                if (!armoireItemsByIcon.TryGetValue(iconId, out var items)) armoireItemsByIcon[iconId] = items = [];
+                items.Add(itemId);
+            }
+        }
+        collectStateOf = stateOf;
+        badgesWanted = wanted;
+    }
+
+    // For the windows that only show a slot's icon.
+    internal CollectState ResolveBadge(int iconId)
+    {
+        if (iconId == 0 || !badgesWanted() || !armoireItemsByIcon.TryGetValue(iconId, out var items)) return CollectState.None;
+        return items.Count == 1 ? collectStateOf(items[0]) : CollectStates.Shared(items.Select(collectStateOf));
+    }
+
+    // For the player bags, which know the exact item.
+    internal CollectState ResolveBadgeByItemId(uint itemId) =>
+        itemId == 0 || !badgesWanted() ? CollectState.None : collectStateOf(itemId);
 
     internal Vector4? ResolveDresserColor(int iconId)
     {

@@ -54,6 +54,7 @@ public sealed partial class Plugin : IDalamudPlugin
     public ArmoireEligibility Eligibility { get; }
     internal RetainerCacheService Retainers { get; }
     internal InventoryHighlighter Highlighter { get; }
+    internal ItemTooltipMarker TooltipMarker { get; }
 
     // One of each for the whole plugin: a single stop, a single rhythm and a single run
     // at a time, whichever batch is asking.
@@ -116,6 +117,8 @@ public sealed partial class Plugin : IDalamudPlugin
         Dresser = new GlamourDresserService(this);
         Retainers = new RetainerCacheService(this);
         Highlighter = new InventoryHighlighter(pi);
+        Highlighter.UseBadges(Eligibility.AllItemIds(), CollectStateOf, () => BadgesOn);
+        TooltipMarker = new ItemTooltipMarker(this);
         DresserActions.CopyReport = DescribeOtherCopies;
 
         Pacing = new ActionPacer(
@@ -162,6 +165,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         Service.Framework.Update -= OnFrameworkUpdate;
         Service.ChatGui.ChatMessage -= OnChatMessage;
+        TooltipMarker.Dispose();
         Input.StopPressed -= OnStopHotkey;
         Input.Dispose();
         Runner.Stop("Plugin unloaded");
@@ -211,6 +215,9 @@ public sealed partial class Plugin : IDalamudPlugin
                 break;
             case "probe":
                 Probe.Toggle();
+                break;
+            case "badges" when BadgesLive:
+                ReportBadges();
                 break;
             default:
                 MainWindow.Toggle();
@@ -273,6 +280,30 @@ public sealed partial class Plugin : IDalamudPlugin
         return $"Facts: dresser slot {dresserSlot}; unique item {unique}; this copy dyed {dyed}; " +
                $"used in a glamour plate {inPlate}.";
     }
+
+    // The armoire badges on item icons are on hold (the player's decision of 2026-11-28):
+    // the code stays, but nothing of it shows or runs in the plugin. No badge in a game
+    // window, no icon in the plugin's lists, no legend line, no setting, no check command.
+    // Set this to true to work on them again. The tooltip line is a different function
+    // and stays on.
+    internal static readonly bool BadgesLive = false;
+
+    // True when the badges are to show: they are live, and the player has them on.
+    internal bool BadgesOn => BadgesLive && Config.ShowCollectBadges;
+
+    // True once the game has told the plugin what the armoire holds, now or in an earlier
+    // session. Before that no item has a badge: every one would look not collected.
+    private bool ArmoireKnown => Cabinet.IsLive || Config.CachedCabinet.RefreshedAt != DateTime.MinValue;
+
+    // What the armoire has to do with this item, for the badge on its icon.
+    public CollectState CollectStateOf(uint itemId) =>
+        CollectStates.Of(ArmoireKnown, Eligibility.IsEligible(itemId), Cabinet.IsAlreadyStored(itemId));
+
+    // The same for an outfit, from its pieces.
+    public CollectState CollectStateOfSet(uint setItemId) =>
+        OutfitSets.TryGetPieceIds(setItemId, out var pieceIds)
+            ? CollectStates.OfGroup(pieceIds.Where(id => id != 0).Select(CollectStateOf))
+            : CollectState.None;
 
     // The installed version's notes are due: the main window shows them when it opens.
     private bool whatsNewDue;

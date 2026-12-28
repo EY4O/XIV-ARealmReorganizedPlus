@@ -24,6 +24,7 @@ internal sealed unsafe class DresserHighlightListener(InventoryHighlighter highl
             if (slotComponent == null) continue;
             var iconId = ReadIconIdFromSlot(slotComponent);
             SetSlotColor(slotComponent, Highlighter.ResolveDresserColor((int)iconId));
+            SetSlotBadge(slotComponent, Highlighter.ResolveBadge((int)iconId));
         }
     }
 

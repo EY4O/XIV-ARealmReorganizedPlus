@@ -53,6 +53,14 @@ public sealed class Configuration : IPluginConfiguration
     // through Logic.KeepList.
     public HashSet<uint> KeptItems { get; set; } = new();
 
+    // A badge on item icons says what the armoire has to do with the item: a check mark
+    // when the armoire holds it, a dot when the armoire can hold it and does not.
+    public bool ShowCollectBadges { get; set; } = true;
+
+    // The game's item tooltip gets a line that says whether the armoire holds the item,
+    // whether it is owned in another place, or that it is not owned.
+    public bool ShowOwnedOnTooltips { get; set; } = true;
+
     // A window says how a run or a plan went, once it has ended.
     public bool ShowRunSummary { get; set; } = true;
 
