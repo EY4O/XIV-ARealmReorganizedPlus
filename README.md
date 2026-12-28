@@ -284,6 +284,7 @@ If A Realm Reorganized+ saves you an evening of dragging gear between windows, y
 <details>
 <summary><b>Every version, newest first</b></summary>
 
+- **1.2.0** — Every move checks the exact copy again right before it is confirmed, items in a gear set stay in the dresser, valuable copies are never discarded by Tidy all, each character has its own data, and the windows have a new look.
 - **1.1.0** — A keep list that locks items out of every batch, a discard that opens the Inventory window itself and sets the game's tick for unique or untradable items, a log file after a run with a problem, and a What's new window after an update.
 - **1.0.0** — The first version of the fork: batches that move gear between the dresser, the armoire and your bags on one approval, a Tidy all plan, outfits, a guarded discard of spare copies, and a Collection window.
 

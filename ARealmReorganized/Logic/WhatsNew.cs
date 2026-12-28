@@ -16,6 +16,18 @@ public static class WhatsNew
     // Newest first.
     public static readonly IReadOnlyList<VersionNotes> All =
     [
+        new(new Version(1, 2, 0),
+        [
+            "Storing, discarding and making outfits check the dyes, materia, glamour and quality of a copy, and check again right before Yes.",
+            "When a plain copy is beside a more valuable one in the same place, neither is ticked for you, because the game picks which one it takes.",
+            "Items that a gear set uses stay in the dresser.",
+            "Copies with materia, dye or a glamour start without a tick in Discard copies, and Tidy all never discards them.",
+            "A new outfit with only one usable piece is skipped.",
+            "Each character has its own dresser, armoire and retainer data.",
+            "Logs and exports are saved in the plugin's settings folder, so an update does not remove them.",
+            "An item's tooltip says if it is in the armoire, owned or not owned. A setting turns this off.",
+            "The windows have a new look, with a progress bar during a run.",
+        ]),
         new(new Version(1, 1, 0),
         [
             "A keep list: the lock at the end of a row keeps that item out of every batch and plan.",
