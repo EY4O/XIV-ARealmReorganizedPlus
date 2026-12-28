@@ -26,9 +26,7 @@ internal sealed class AboutTab(Plugin plugin)
         var manifest = Service.PluginInterface.Manifest;
 
         ImGui.Spacing();
-        ImGui.SetWindowFontScale(1.5f);
-        Centered(manifest.Name, disabled: false);
-        ImGui.SetWindowFontScale(1f);
+        using (Theme.PushLarge()) Centered(manifest.Name, disabled: false);
         var version = $"Version {manifest.AssemblyVersion}";
         ImGui.SetCursorPosX(
             Math.Max(0, (ImGui.GetContentRegionAvail().X - Theme.PillWidth(version)) / 2) + ImGui.GetCursorPosX());

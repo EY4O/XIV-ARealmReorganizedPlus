@@ -16,6 +16,10 @@ public static class WhatsNew
     // Newest first.
     public static readonly IReadOnlyList<VersionNotes> All =
     [
+        new(new Version(1, 2, 1),
+        [
+            "The large numbers in the run summary and the name on the About tab are sharp now.",
+        ]),
         new(new Version(1, 2, 0),
         [
             "Storing, discarding and making outfits check the dyes, materia, glamour and quality of a copy, and check again right before Yes.",

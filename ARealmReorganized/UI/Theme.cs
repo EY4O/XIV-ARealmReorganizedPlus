@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
+using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
@@ -32,6 +33,26 @@ internal static class Theme
     public static void Use(Configuration configuration) => config = configuration;
 
     public static bool On => config?.UseTheme ?? false;
+
+    // The large text, as a multiple of the normal text size.
+    private const float LargeScale = 1.6f;
+
+    private static IFontHandle? largeFont;
+
+    // The player's own Dalamud font, made at the large size. Stretching the normal one
+    // instead leaves its edges soft. A size below zero is a multiple of the player's font size.
+    public static void LoadFonts(IFontAtlas atlas) =>
+        largeFont = atlas.NewDelegateFontHandle(e => e.OnPreBuild(
+            toolkit => toolkit.AddDalamudDefaultFont(-LargeScale)));
+
+    public static void UnloadFonts()
+    {
+        largeFont?.Dispose();
+        largeFont = null;
+    }
+
+    // Large text until it is disposed. The normal font stays while the large one is not ready.
+    public static IDisposable? PushLarge() => largeFont?.Push();
 
     public static readonly (AccentChoice Choice, string Name, uint Rgb)[] Accents =
     [
@@ -308,12 +329,12 @@ internal static class Theme
 
         var scale = ImGuiHelpers.GlobalScale;
         var pad = new Vector2(12 * scale, 8 * scale);
-        var large = ImGui.GetFontSize() * 1.6f;
+        var large = ImGui.GetFontSize() * LargeScale;
         var size = StatTileSize(value, label);
         var start = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(start, start + size, ImGui.GetColorU32(Surface), 6 * scale);
-        draw.AddText(ImGui.GetFont(), large, start + pad, ImGui.GetColorU32(Color(tone)), value);
+        using (PushLarge()) draw.AddText(start + pad, ImGui.GetColorU32(Color(tone)), value);
         draw.AddText(start + pad + new Vector2(0, large + 2 * scale), ImGui.GetColorU32(Muted), label);
         ImGui.Dummy(size);
     }
@@ -321,9 +342,11 @@ internal static class Theme
     public static Vector2 StatTileSize(string value, string label)
     {
         var scale = ImGuiHelpers.GlobalScale;
+        float valueWidth;
+        using (PushLarge()) valueWidth = ImGui.CalcTextSize(value).X;
         return new Vector2(
-            Math.Max(ImGui.CalcTextSize(value).X * 1.6f, ImGui.CalcTextSize(label).X) + 24 * scale,
-            ImGui.GetFontSize() * 2.6f + 18 * scale);
+            Math.Max(valueWidth, ImGui.CalcTextSize(label).X) + 24 * scale,
+            ImGui.GetFontSize() * (LargeScale + 1) + 18 * scale);
     }
 
     // A small count in the status bar. fraction, when there is one, is how full the thing

@@ -115,6 +115,7 @@ public sealed partial class Plugin : IDalamudPlugin
         whatsNewDue = WhatsNew.IsDue(saved == null, Config.LastSeenVersion, installed);
         Keep = new KeepList(Config.KeptItems);
         Theme.Use(Config);
+        Theme.LoadFonts(pi.UiBuilder.FontAtlas);
         DresserActions = new DresserActions(Config);
 
         Eligibility = new ArmoireEligibility();
@@ -185,6 +186,7 @@ public sealed partial class Plugin : IDalamudPlugin
         DisposeOnGameThread(Highlighter);
         Windows.RemoveAllWindows();
         MainWindow.Dispose();
+        Theme.UnloadFonts();
     }
 
     // The highlighter owns nodes inside the game's windows, which only the game thread
