@@ -187,6 +187,7 @@ public sealed partial class Plugin : IDalamudPlugin
         Windows.RemoveAllWindows();
         MainWindow.Dispose();
         Theme.UnloadFonts();
+        SharpImages.Clear();
     }
 
     // The highlighter owns nodes inside the game's windows, which only the game thread

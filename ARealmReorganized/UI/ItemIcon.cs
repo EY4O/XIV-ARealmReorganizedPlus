@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using ARealmReorganized.Logic;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Textures;
 using LuminaItem = Lumina.Excel.Sheets.Item;
 
 namespace ARealmReorganized.UI;
@@ -27,9 +26,7 @@ internal static class ItemIcon
     {
         var start = ImGui.GetCursorScreenPos();
         var iconId = IconOf(itemId);
-        var wrap = iconId == 0 ? null : Service.TextureProvider.GetFromGameIcon(new GameIconLookup(iconId)).GetWrapOrDefault();
-        if (wrap != null) ImGui.Image(wrap.Handle, new Vector2(size, size));
-        else ImGui.Dummy(new Vector2(size, size));
+        SharpImages.DrawIcon(iconId, false, size);
         var hovered = ImGui.IsItemHovered();
 
         DrawBadge(start, size, state);

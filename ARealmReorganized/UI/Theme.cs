@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using Dalamud;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
@@ -37,18 +38,37 @@ internal static class Theme
     // The large text, as a multiple of the normal text size.
     private const float LargeScale = 1.6f;
 
-    private static IFontHandle? largeFont;
+    // The icon of an empty list, as a multiple of the normal icon size, and the icons that are
+    // made at that size. One that isn't here still shows, but stretched and so a little soft.
+    private const float EmptyIconScale = 2.4f;
 
-    // The player's own Dalamud font, made at the large size. Stretching the normal one
-    // instead leaves its edges soft. A size below zero is a multiple of the player's font size.
-    public static void LoadFonts(IFontAtlas atlas) =>
+    private static readonly FontAwesomeIcon[] EmptyIcons =
+    [
+        FontAwesomeIcon.Search, FontAwesomeIcon.CheckCircle, FontAwesomeIcon.Star, FontAwesomeIcon.LayerGroup, FontAwesomeIcon.Users,
+    ];
+
+    private static IFontHandle? largeFont;
+    private static IFontHandle? emptyIconFont;
+
+    // The player's own Dalamud font and the icon font, made at the large sizes. Stretching the
+    // normal ones instead leaves their edges soft. A size below zero is a multiple of the player's font size.
+    public static void LoadFonts(IFontAtlas atlas)
+    {
         largeFont = atlas.NewDelegateFontHandle(e => e.OnPreBuild(
             toolkit => toolkit.AddDalamudDefaultFont(-LargeScale)));
+        emptyIconFont = atlas.NewDelegateFontHandle(e => e.OnPreBuild(
+            toolkit => toolkit.AddDalamudAssetFont(DalamudAsset.FontAwesomeFreeSolid, new SafeFontConfig
+            {
+                SizePx = UiBuilder.DefaultFontSizePx * EmptyIconScale,
+                GlyphRanges = [.. EmptyIcons.SelectMany(icon => new[] { (ushort)icon, (ushort)icon }), 0],
+            })));
+    }
 
     public static void UnloadFonts()
     {
         largeFont?.Dispose();
-        largeFont = null;
+        emptyIconFont?.Dispose();
+        largeFont = emptyIconFont = null;
     }
 
     // Large text until it is disposed. The normal font stays while the large one is not ready.
@@ -306,13 +326,8 @@ internal static class Theme
         var room = ImGui.GetContentRegionAvail();
         ImGui.Dummy(new Vector2(0, Math.Max(12 * scale, room.Y * 0.18f)));
 
-        var iconSize = ImGui.GetFontSize() * 2.4f;
-        var iconWidth = IconWidth(icon, iconSize);
-        var start = ImGui.GetCursorScreenPos();
-        DrawIcon(
-            ImGui.GetWindowDrawList(), icon, start + new Vector2(Math.Max(0, (room.X - iconWidth) / 2), 0), iconSize,
-            ImGui.GetColorU32(Muted with { W = 0.55f }));
-        ImGui.Dummy(new Vector2(room.X, iconSize + 6 * scale));
+        DrawEmptyIcon(icon, ImGui.GetCursorScreenPos(), room.X, ImGui.GetColorU32(Muted with { W = 0.55f }));
+        ImGui.Dummy(new Vector2(room.X, ImGui.GetFontSize() * EmptyIconScale + 6 * scale));
 
         CenteredBlock(title, room.X, null);
         if (text.Length > 0) CenteredBlock(text, room.X, Muted);
@@ -487,10 +502,16 @@ internal static class Theme
     private static void DrawIcon(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 position, float size, uint color) =>
         draw.AddText(UiBuilder.IconFont, size, position, color, icon.ToIconString());
 
-    private static float IconWidth(FontAwesomeIcon icon, float size)
+    // In the middle of this width.
+    private static void DrawEmptyIcon(FontAwesomeIcon icon, Vector2 start, float width, uint color)
     {
-        using var font = ImRaii.PushFont(UiBuilder.IconFont);
-        return ImGui.CalcTextSize(icon.ToIconString()).X * size / Math.Max(1f, ImGui.GetFontSize());
+        var ready = emptyIconFont is { Available: true } && EmptyIcons.Contains(icon);
+        using var font = (ready ? emptyIconFont! : Service.PluginInterface.UiBuilder.IconFontHandle).Push();
+        var stretch = ready ? 1f : EmptyIconScale;
+        var text = icon.ToIconString();
+        var left = Math.Max(0, (width - ImGui.CalcTextSize(text).X * stretch) / 2);
+        ImGui.GetWindowDrawList().AddText(
+            ImGui.GetFont(), ImGui.GetFontSize() * stretch, start + new Vector2(left, 0), color, text);
     }
 
     private static void FillLine(ImDrawListPtr draw, Vector2 start, float width, float fraction, Vector4 color)
