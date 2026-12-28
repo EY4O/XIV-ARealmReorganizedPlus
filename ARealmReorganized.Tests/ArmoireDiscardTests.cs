@@ -25,11 +25,15 @@ public class ArmoireDiscardTests
         public int NoPresses;
 
         // The extra tick box for a unique or untradable item: whether the dialog has
-        // one, and which of the two ways to set it the game accepts.
+        // one, and whether the game enables Yes once it is set.
         public bool AsksForTick;
-        public bool FirstTickWayWorks = true;
-        public bool SecondTickWayWorks = true;
-        public readonly List<bool> TickCalls = [];
+        public bool TickEnablesYes = true;
+        public int TickCalls;
+
+        // What the player has on the keep list, and whose menu is open when it is not the
+        // one the batch asked for.
+        public readonly HashSet<uint> KeptItems = new();
+        public CarriedItem? OtherMenu;
         private bool yesEnabled;
         private CarriedItem? menuFor;
         private CarriedItem? dialogFor;
@@ -103,11 +107,15 @@ public class ArmoireDiscardTests
         public ConfirmTick ConfirmTick =>
             dialogFor == null || !AsksForTick ? ConfirmTick.None : yesEnabled ? ConfirmTick.Ticked : ConfirmTick.Unticked;
 
-        public void SetConfirmTick(bool secondWay)
+        public void SetConfirmTick()
         {
-            TickCalls.Add(secondWay);
-            if (secondWay ? SecondTickWayWorks : FirstTickWayWorks) yesEnabled = true;
+            TickCalls++;
+            if (TickEnablesYes) yesEnabled = true;
         }
+
+        public bool IsKept(uint itemId) => KeptItems.Contains(itemId);
+
+        public bool MenuIsFor(CarriedItem item) => (OtherMenu ?? menuFor)?.Key == item.Key;
 
         public void CloseItemMenu()
         {
@@ -310,7 +318,7 @@ public class ArmoireDiscardTests
         rig.Start(pick);
         rig.RunToEnd();
 
-        Assert.Equal([false], rig.Game.TickCalls);
+        Assert.Equal(1, rig.Game.TickCalls);
         Assert.Equal(1, rig.Game.YesPresses);
         Assert.Empty(rig.Game.Slots);
         Assert.False(rig.Halt.IsHalted);
@@ -318,29 +326,11 @@ public class ArmoireDiscardTests
     }
 
     [Fact]
-    public void WhenTheFirstWayToSetTheTickLeavesYesDisabledTheSecondWayIsTried()
-    {
-        var rig = new Rig();
-        rig.Game.AsksForTick = true;
-        rig.Game.FirstTickWayWorks = false;
-        var pick = rig.Carry(101);
-
-        rig.Start(pick);
-        rig.RunToEnd();
-
-        Assert.Equal([false, true], rig.Game.TickCalls);
-        Assert.Empty(rig.Game.Slots);
-        Assert.False(rig.Halt.IsHalted);
-        Assert.Equal(["Asked", "Ticked", "Ticked", "Confirmed", "Discarded", "Batch done"], rig.Outcomes);
-    }
-
-    [Fact]
     public void WhenYesStaysDisabledTheDialogIsAnsweredNoAndTheCopyStays()
     {
         var rig = new Rig();
         rig.Game.AsksForTick = true;
-        rig.Game.FirstTickWayWorks = false;
-        rig.Game.SecondTickWayWorks = false;
+        rig.Game.TickEnablesYes = false;
         var pick = rig.Carry(101);
 
         rig.Start(pick);
@@ -348,6 +338,7 @@ public class ArmoireDiscardTests
 
         Assert.True(rig.Halt.IsHalted);
         Assert.Contains("kept Yes disabled", rig.Halt.Reason);
+        Assert.Equal(1, rig.Game.TickCalls);
         Assert.Equal(0, rig.Game.YesPresses);
         Assert.Equal(1, rig.Game.NoPresses);
         Assert.Single(rig.Game.Slots);
@@ -365,7 +356,7 @@ public class ArmoireDiscardTests
         rig.RunToEnd();
 
         Assert.True(rig.Halt.IsHalted);
-        Assert.Empty(rig.Game.TickCalls);
+        Assert.Equal(0, rig.Game.TickCalls);
         Assert.Equal(0, rig.Game.YesPresses);
         Assert.Single(rig.Game.Slots);
     }
@@ -559,6 +550,66 @@ public class ArmoireDiscardTests
         Assert.True(rig.Game.SlotHolds(pick.Item));
     }
 
+    // Everything that can change between the menu and the game's question.
+    [Theory]
+    [InlineData("gear set")]
+    [InlineData("grand company")]
+    [InlineData("keep list")]
+    [InlineData("copy")]
+    public void AGuardThatFailsWhileTheGameAsksIsAnsweredNo(string change)
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+
+        rig.Start(pick);
+        rig.RunUntilTheGameAsks();
+        switch (change)
+        {
+            case "gear set": rig.Game.GearSets.Add(101); break;
+            case "grand company": rig.Game.GrandCompany.Add(101); break;
+            case "keep list": rig.Game.KeptItems.Add(101); break;
+            default: rig.Game.Slots[pick.Item.Key] = pick.Item with { MateriaCount = 1 }; break;
+        }
+        rig.RunToEnd();
+
+        Assert.Equal(0, rig.Game.YesPresses);
+        Assert.Equal(1, rig.Game.NoPresses);
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Single(rig.Game.Slots);
+    }
+
+    [Fact]
+    public void AKeptItemIsNotDiscarded()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.KeptItems.Add(101);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Empty(rig.Game.MenusOpened);
+        Assert.Single(rig.Game.Slots);
+        Assert.Contains("Kept", rig.Outcomes);
+    }
+
+    [Fact]
+    public void NothingIsChosenInTheMenuOfAnotherSlot()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.OtherMenu = Copy(202, slot: 30);
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Contains("not the one of Item 101", rig.Halt.Reason);
+        Assert.Null(rig.Game.ConfirmDialogText);
+        Assert.Single(rig.Game.Slots);
+    }
+
     [Fact]
     public void ProgressCountsOneItemPerCopy()
     {
@@ -612,6 +663,9 @@ public class ArmoireDiscardTests
         Assert.Contains("materia", notes[202]);
         Assert.Contains("Dyed", notes[202]);
         Assert.Contains("glamour", notes[303]);
+
+        // Only the plain copy starts ticked.
+        Assert.Equal([101u], offer.Candidates.Where(c => c.SelectedByDefault).Select(c => c.Item.ItemId));
     }
 
     // ---------------------------------------------------------------- the Grand Company rule

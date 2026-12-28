@@ -118,9 +118,9 @@ def checks(version, tag):
     if branch != BRANCH:
         failures.append(f"The branch is '{branch}'. A release is made from '{BRANCH}'.")
 
-    _, changed = run(["git", "status", "--porcelain", "--untracked-files=no"])
+    _, changed = run(["git", "status", "--porcelain", "--untracked-files=all"])
     if changed:
-        failures.append("There are changes that are not committed:\n      " + changed.replace("\n", "\n      "))
+        failures.append("There are changed or new files that are not committed:\n      " + changed.replace("\n", "\n      "))
 
     _, local_tag = run(["git", "tag", "--list", tag])
     if local_tag:
@@ -135,6 +135,13 @@ def checks(version, tag):
             warnings.append(f"The remote '{REMOTE}' did not answer, so the tag {tag} is not checked there.")
         elif remote_tag:
             failures.append(f"The tag {tag} is on the remote '{REMOTE}' already. Is the version number new?")
+        # The push is one of the steps for a person, printed at the end, so a commit that
+        # is not there yet is no failure. It is said, because the package must be built
+        # from a commit that everybody can see.
+        _, head = run(["git", "rev-parse", "HEAD"])
+        code, remote_head = run(["git", "ls-remote", "--heads", REMOTE, f"refs/heads/{REMOTE_BRANCH}"], check=False)
+        if code == 0 and remote_head.split("\t")[0].strip() != head.strip():
+            warnings.append(f"This commit is not on '{REMOTE}/{REMOTE_BRANCH}' yet. Push it before you make the release.")
         manifest_url = json.loads(read(MANIFEST)).get("RepoUrl", "")
         if manifest_url != url:
             failures.append(f"The manifest has RepoUrl '{manifest_url}', but the remote '{REMOTE}' is '{url}'.")
@@ -150,7 +157,9 @@ def checks(version, tag):
 
 def build_and_test():
     print("Build (Release) ...")
-    _, output = run(["dotnet", "build", str(SOLUTION), "-c", "Release", "--nologo"])
+    # Everything is built anew. A project that did not change is not compiled again, and
+    # its warnings are then not in the output either.
+    _, output = run(["dotnet", "build", str(SOLUTION), "-c", "Release", "--no-incremental", "--nologo"])
     warned = re.search(r"(\d+) Warning\(s\)", output)
     if warned and int(warned.group(1)) > 0:
         print(output)

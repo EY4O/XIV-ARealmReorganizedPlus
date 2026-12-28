@@ -26,6 +26,12 @@ public sealed class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 2;
 
+    // What the plugin remembers of each character's dresser, armoire and retainers, by the
+    // character's own id. Read it through CachesOf.
+    public Dictionary<ulong, CharacterCaches> Characters { get; set; } = new();
+
+    // The same as versions up to 1.1.0 saved it, one for all characters. The first
+    // character to log in takes it over, and it is empty from then on.
     public DresserCache CachedDresser { get; set; } = new();
     public CabinetCache CachedCabinet { get; set; } = new();
     public Dictionary<ulong, RetainerInventoryCache> CachedRetainers { get; set; } = new();
@@ -82,6 +88,43 @@ public sealed class Configuration : IPluginConfiguration
     public uint CustomAccent { get; set; } = 0xA58BE8;
 
     public void Save() => Service.PluginInterface.SavePluginConfig(this);
+
+    // This character's saved data, made on the first call for a character that has none.
+    public CharacterCaches CachesOf(ulong characterId)
+    {
+        return CharacterCaches.Of(Characters, characterId, () =>
+        {
+            var old = new CharacterCaches
+            {
+                Dresser = CachedDresser ?? new DresserCache(),
+                Cabinet = CachedCabinet ?? new CabinetCache(),
+                Retainers = CachedRetainers ?? new Dictionary<ulong, RetainerInventoryCache>(),
+            };
+            CachedDresser = new DresserCache();
+            CachedCabinet = new CabinetCache();
+            CachedRetainers = new Dictionary<ulong, RetainerInventoryCache>();
+            return old;
+        });
+    }
+}
+
+// What the plugin remembers of one character. Another character has another dresser,
+// another armoire and other retainers, so none of this is ever shared.
+[Serializable]
+public sealed class CharacterCaches
+{
+    public DresserCache Dresser { get; set; } = new();
+    public CabinetCache Cabinet { get; set; } = new();
+    public Dictionary<ulong, RetainerInventoryCache> Retainers { get; set; } = new();
+
+    // takeOld hands over what was saved before there was one set for each character. It
+    // gives that away once, so only the first new character gets it.
+    public static CharacterCaches Of(
+        Dictionary<ulong, CharacterCaches> known, ulong characterId, Func<CharacterCaches> takeOld)
+    {
+        if (known.TryGetValue(characterId, out var caches) && caches != null) return caches;
+        return known[characterId] = takeOld();
+    }
 }
 
 [Serializable]

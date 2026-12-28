@@ -83,6 +83,23 @@ public class TidyPlanTests
     }
 
     [Fact]
+    public void OnlyCopiesThatLoseNothingAreDiscarded()
+    {
+        var plain = new DiscardCandidate(Carried(101).Item, true, "");
+        var dyed = new DiscardCandidate(Carried(202, dyed: true).Item, false, "Dyed.");
+
+        Assert.Equal([101u], new TidyPlan().DiscardPicks([plain, dyed]).Select(p => p.Item.ItemId));
+    }
+
+    [Fact]
+    public void AnItemTheGameCouldMixUpWithABetterCopyIsNotStored()
+    {
+        var ambiguous = Carried(101) with { IsAmbiguous = true };
+
+        Assert.Equal([202u], new TidyPlan().StorePicks([ambiguous, Carried(202)]).Select(p => p.Item.ItemId));
+    }
+
+    [Fact]
     public void NothingAGearSetUsesIsStoredOrOpenedForMateria()
     {
         var plan = new TidyPlan();

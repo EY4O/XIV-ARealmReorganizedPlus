@@ -38,6 +38,11 @@ public sealed partial class Plugin : IDalamudPlugin
 
     public Configuration Config { get; }
 
+    // What is remembered of the character that is logged in. Empty, and never saved, while
+    // no character is.
+    public CharacterCaches Caches { get; private set; } = new();
+    private ulong characterId;
+
     // The items the player locked. No batch moves or discards them.
     public KeepList Keep { get; }
 
@@ -100,6 +105,7 @@ public sealed partial class Plugin : IDalamudPlugin
         var saved = Service.PluginInterface.GetPluginConfig() as Configuration;
         Config = saved ?? new Configuration();
         Config.KeptItems ??= new HashSet<uint>();
+        Config.Characters ??= new Dictionary<ulong, CharacterCaches>();
         var installed = Service.PluginInterface.Manifest.AssemblyVersion;
         if (saved == null)
         {
@@ -130,7 +136,7 @@ public sealed partial class Plugin : IDalamudPlugin
         ArmoireActions = new ArmoireActions(this);
         SetActions = new SetActions(DresserActions);
         MateriaActions = new MateriaActions(DresserActions);
-        DiscardActions = new DiscardActions(ArmoireActions);
+        DiscardActions = new DiscardActions(ArmoireActions, itemId => Keep.Holds(itemId));
         RoomActions = new RoomActions(() => Dresser.IsLive);
         Runner.Changed += OnRunChanged;
         Halt.Halted += OnHalted;
@@ -256,7 +262,7 @@ public sealed partial class Plugin : IDalamudPlugin
 
         if (DresserActions.IsEquipped(itemId)) places.Add("your equipped gear");
 
-        foreach (var retainer in Config.CachedRetainers.Values.Where(r => r.Entries.Any(e => e.ItemId == itemId)))
+        foreach (var retainer in Caches.Retainers.Values.Where(r => r.Entries.Any(e => e.ItemId == itemId)))
             places.Add(string.IsNullOrEmpty(retainer.Name) ? "a retainer (as last seen)" : $"retainer {retainer.Name} (as last seen)");
 
         return facts + (places.Count == 0
@@ -293,7 +299,7 @@ public sealed partial class Plugin : IDalamudPlugin
 
     // True once the game has told the plugin what the armoire holds, now or in an earlier
     // session. Before that no item has a badge: every one would look not collected.
-    private bool ArmoireKnown => Cabinet.IsLive || Config.CachedCabinet.RefreshedAt != DateTime.MinValue;
+    private bool ArmoireKnown => Cabinet.IsLive || Caches.Cabinet.RefreshedAt != DateTime.MinValue;
 
     // What the armoire has to do with this item, for the badge on its icon.
     public CollectState CollectStateOf(uint itemId) =>
@@ -319,11 +325,14 @@ public sealed partial class Plugin : IDalamudPlugin
         if (Config.ShowWhatsNew) WhatsNewWindow.Show();
     }
 
-    // The log files are in a folder next to the plugin.
-    private static string LogFolder =>
-        Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "logs");
+    // A folder for files the plugin writes, beside its settings. The folder the plugin
+    // itself is in goes with every update, and the files would go with it.
+    internal static string DataFolder(string name) =>
+        Path.Combine(Service.PluginInterface.GetPluginConfigDirectory(), name);
 
-    // Writes the log to a text file next to the plugin, oldest line first, and says where.
+    private static string LogFolder => DataFolder("logs");
+
+    // Writes the log to a text file, oldest line first, and says where.
     public void SaveLog()
     {
         try
@@ -526,6 +535,17 @@ public sealed partial class Plugin : IDalamudPlugin
 
     // ---------------------------------------------------------------- batches
 
+    // The keep list can change while a preview is open. The list on screen was made with
+    // the locks of its own moment, so it may not start any more once one of its items is
+    // locked; a new preview leaves that item out.
+    private static Func<PreviewState> UnlessKept(Func<PreviewState> check, Func<bool> anyKept) => () =>
+    {
+        var state = check();
+        return anyKept()
+            ? state with { Blocker = "An item in this list is on your keep list now. Close this window and open the preview again." }
+            : state;
+    };
+
     // What the preview window shows, and starts, for taking duplicates out of the dresser.
     public BatchPreview PreviewDuplicateRestore(IReadOnlyList<RestoreCandidate> picks) => new()
     {
@@ -534,7 +554,8 @@ public sealed partial class Plugin : IDalamudPlugin
         Rows = picks
             .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.IsDyed ? "dyed copy" : p.Note, p.IsDyed))
             .ToList(),
-        Check = () => CheckDresserRestore(picks.Select(p => p.ItemId).ToList()),
+        Check = UnlessKept(
+            () => CheckDresserRestore(picks.Select(p => p.ItemId).ToList()), () => picks.Any(p => KeepRules.Locks(Keep, p))),
         Start = () =>
         {
             var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
@@ -596,11 +617,13 @@ public sealed partial class Plugin : IDalamudPlugin
         Rows = picks
             .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.ItemId), p.Note, p.IsDyed || spare.Contains(p.Key)))
             .ToList(),
-        Check = () =>
-        {
-            var state = CheckDresserRestore(picks.Select(p => p.ItemId).ToList());
-            return spareCaution == null ? state : state with { Caution = spareCaution };
-        },
+        Check = UnlessKept(
+            () =>
+            {
+                var state = CheckDresserRestore(picks.Select(p => p.ItemId).ToList());
+                return spareCaution == null ? state : state with { Caution = spareCaution };
+            },
+            () => picks.Any(p => KeepRules.Locks(Keep, p))),
         Start = () =>
         {
             var batch = new DresserRestoreBatch(DresserActions, Pacing, ActionLog);
@@ -623,13 +646,39 @@ public sealed partial class Plugin : IDalamudPlugin
 
     public bool StartArmoireStage()
     {
-        var picks = ArmoireStorePlan.Candidates(ArmoireActions.ReadCarried())
-            .Where(c => pendingArmoire.Contains(c.Item.ItemId))
-            .ToList();
+        var picks = new List<StoreCandidate>();
+        var keptBack = 0;
+        foreach (var candidate in ArmoireStorePlan.Candidates(ArmoireActions.ReadCarried()))
+        {
+            var itemId = candidate.Item.ItemId;
+            if (!pendingArmoire.Contains(itemId)) continue;
+            if (ArmoireStorePlan.StaysInBags(candidate) is not { } reason)
+            {
+                picks.Add(candidate);
+                continue;
+            }
+
+            // It does not wait for the armoire any more, so the plan can end or go on.
+            keptBack++;
+            pendingArmoire.Remove(itemId);
+            TransferPlan?.KeepInBags(1);
+            ActionLog.Record(ArmoireStoreBatch.Action, "Left out", $"{reason} It stays in your bags.",
+                MainWindow.ResolveItemName(itemId));
+        }
+
         if (picks.Count == 0)
         {
             pendingArmoire.Clear();
-            Service.ChatGui.PrintError("No item from the dresser stage is in your bags any more.", Name, null);
+            FinishPlanIfDone();
+
+            // Nothing to store, but the bags hold no obstacle to the rest of the list. Every
+            // cycle shortens that list, so this cannot go in circles.
+            if (keptBack > 0 && OpensWindows && TransferPlan is { Remaining.Count: > 0 }) nextStage = PlanStage.Dresser;
+            Service.ChatGui.PrintError(
+                keptBack == 0
+                    ? "No item from the dresser stage is in your bags any more."
+                    : "The items from the dresser stage stay in your bags. The Log tab says why.",
+                Name, null);
             return false;
         }
 
@@ -744,28 +793,33 @@ public sealed partial class Plugin : IDalamudPlugin
             pendingArmoire.IntersectWith(stillCarried);
         }
 
-        if (TransferPlan is { } plan && plan.IsDone(pendingArmoire.Count))
-        {
-            ActionLog.Record("Run", "Plan complete",
-                $"{plan.Stored(0)} of {plan.Total} in the armoire" +
-                (plan.LeftOut == 0 ? "." : $", {plan.LeftOut} left in the dresser because the game would not take them out."));
-            TransferPlan = null;
-        }
+        FinishPlanIfDone();
+    }
+
+    private void FinishPlanIfDone()
+    {
+        if (TransferPlan is not { } plan || !plan.IsDone(pendingArmoire.Count)) return;
+        ActionLog.Record("Run", "Plan complete",
+            $"{plan.Stored(0)} of {plan.Total} in the armoire" +
+            (plan.LeftOut == 0 ? "" : $", {plan.LeftOut} left in the dresser because the game would not take them out") +
+            (plan.KeptInBags == 0 ? "." : $", {plan.KeptInBags} left in your bags."));
+        TransferPlan = null;
     }
 
     // What the preview window shows, and starts, for storing carried items in the armoire.
     public BatchPreview PreviewArmoireStore(IReadOnlyList<StoreCandidate> picks)
     {
         var withMateria = picks.Count(p => p.Item.MateriaCount > 0);
+        var ambiguous = picks.Count(p => p.IsAmbiguous);
         return new BatchPreview
         {
             Title = "bags to the armoire",
             Summary = $"{Moves(picks.Count)} from your inventory and Armoury Chest into the armoire. " +
                       "For each one the plugin reads the game's confirmation and presses Yes only when it names that item.",
             Rows = picks
-                .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, !p.Item.IsSafe))
+                .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, !p.Item.IsSafe || p.IsAmbiguous))
                 .ToList(),
-            Check = () => CheckArmoireStore(withMateria),
+            Check = UnlessKept(() => CheckArmoireStore(withMateria, ambiguous), () => picks.Any(p => KeepRules.Locks(Keep, p))),
             Start = () =>
             {
                 var batch = new ArmoireStoreBatch(ArmoireActions, Pacing, ActionLog);
@@ -774,11 +828,16 @@ public sealed partial class Plugin : IDalamudPlugin
         };
     }
 
-    private PreviewState CheckArmoireStore(int withMateria)
+    private PreviewState CheckArmoireStore(int withMateria, int ambiguous)
     {
-        var caution = withMateria == 0 ? null
-            : $"{withMateria} of these {(withMateria == 1 ? "has" : "have")} melded materia. " +
-              "The armoire removes it, and it cannot be recovered.";
+        var cautions = new List<string>();
+        if (withMateria > 0)
+            cautions.Add($"{withMateria} of these {(withMateria == 1 ? "has" : "have")} melded materia. " +
+                         "The armoire removes it, and it cannot be recovered.");
+        if (ambiguous > 0)
+            cautions.Add($"For {ambiguous} of these you carry a second copy in the same place, with materia, a dye or a " +
+                         "glamour. The game chooses which copy it stores.");
+        var caution = cautions.Count == 0 ? null : string.Join(" ", cautions);
         if (Halt.IsHalted) return new(Caution: caution, Blocker: "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(Caution: caution, Blocker: "Another run is active.");
         if (ArmoireBlocker("Open the armoire and choose \"Store an item.\" first. That window must stay open during the batch.") is { } closed)
@@ -798,7 +857,7 @@ public sealed partial class Plugin : IDalamudPlugin
                       $"from {pieces} pieces. Loose dresser pieces come out to your inventory first, then go back in as part " +
                       "of the outfit. Each piece costs one glamour prism. Nothing is discarded.",
             Rows = picks.Select(p => new PreviewRow(p.Name, DescribeSet(p), p.DyedPieces > 0)).ToList(),
-            Check = () => CheckSetRegroup(pieces, dyed),
+            Check = UnlessKept(() => CheckSetRegroup(pieces, dyed), () => picks.Any(p => KeepRules.Locks(Keep, p))),
             Start = () =>
             {
                 var batch = new SetRegroupBatch(SetActions, Pacing, ActionLog, prismReserve: PrismReserve);
@@ -852,7 +911,7 @@ public sealed partial class Plugin : IDalamudPlugin
                 .Select(p => new PreviewRow(
                     MainWindow.ResolveItemName(p.Item.ItemId), $"{p.Item.MateriaCount} materia", false))
                 .ToList(),
-            Check = CheckMateriaRetrieve,
+            Check = UnlessKept(CheckMateriaRetrieve, () => picks.Any(p => KeepRules.Locks(Keep, p))),
             Start = () =>
             {
                 var batch = new MateriaRetrieveBatch(MateriaActions, Pacing, ActionLog, FreeSlotReserve);
@@ -904,7 +963,8 @@ public sealed partial class Plugin : IDalamudPlugin
             Rows = picks
                 .Select(p => new PreviewRow(MainWindow.ResolveItemName(p.Item.ItemId), p.Note, p.Note.Length > 0))
                 .ToList(),
-            Check = () => CheckArmoireDiscard(withMateria, dyed, needTick),
+            Check = UnlessKept(
+                () => CheckArmoireDiscard(withMateria, dyed, needTick), () => picks.Any(p => KeepRules.Locks(Keep, p))),
             Start = () =>
             {
                 var batch = new ArmoireDiscardBatch(DiscardActions, Pacing, ActionLog);
@@ -929,7 +989,8 @@ public sealed partial class Plugin : IDalamudPlugin
                       (dyed == 0 ? "" : $" {dyed} of these {(dyed == 1 ? "is" : "are")} dyed, and the armoire's copy has no dye.");
         const string info =
             "A copy stays in your inventory if the game does not show the item in the armoire at that moment, " +
-            "if it has a sell value, since the Grand Company may then take it in an Expert Delivery, or if a gear set uses it.";
+            "if it has a sell value, since the Grand Company may then take it in an Expert Delivery, if a gear set uses it, " +
+            "or if it is on your keep list.";
         if (Halt.IsHalted) return new(info, caution, "Halted. Clear the halt with Resume first.");
         if (Runner.Running) return new(info, caution, "Another run is active.");
         if (DiscardActions.ConfirmationBlocker is { } unreadable) return new(info, caution, unreadable);
@@ -989,17 +1050,45 @@ public sealed partial class Plugin : IDalamudPlugin
         else if (zoneChanged) EmergencyStop("Zone changed during a run.");
     }
 
+    // Another character has another dresser, armoire and bags. What was read, planned or
+    // ticked for the one before is dropped, so none of it can be carried out on this one.
+    private void WatchCharacter()
+    {
+        ulong now = 0;
+        if (Service.ClientState.IsLoggedIn)
+        {
+            // Logged in, but the game has not said as whom yet.
+            if (!Service.PlayerState.IsLoaded || Service.PlayerState.ContentId == 0) return;
+            now = Service.PlayerState.ContentId;
+        }
+        if (now == characterId) return;
+
+        characterId = now;
+        Caches = now == 0 ? new CharacterCaches() : Config.CachesOf(now);
+        if (Tidy != null) EndTidy("Another character.");
+        EndTransferPlan();
+        dresserStage = null;
+        armoireStageRunning = false;
+        scanAfterRun = false;
+        ownedPlaces = null;
+        Cabinet.CharacterChanged();
+        BatchPreview.IsOpen = false;
+        MainWindow.ForgetScan();
+        CollectionWindow.MarkStale();
+    }
+
     private void OnFrameworkUpdate(IFramework _)
     {
         WatchForInterruptions();
+        WatchCharacter();
         ContinuePlan();
-        ContinueTidy();
+        ContinueTidySafely();
         Runner.Tick();
         ShowSummaryWhenDone();
         Probe.Tick();
         FittingRoom.Tick();
 
-        if (!Service.ClientState.IsLoggedIn) return;
+        if (!Service.ClientState.IsLoggedIn || characterId == 0) return;
         Dresser.RefreshCacheIfLive();
         Cabinet.RefreshCacheIfLive();
         Retainers.RefreshCacheIfLive();

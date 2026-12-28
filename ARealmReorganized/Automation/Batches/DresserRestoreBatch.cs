@@ -17,6 +17,10 @@ public interface IDresserActions
     // True while the dresser slot still holds exactly this item with these dyes.
     bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1);
 
+    // True while the game has the dresser's contents in memory. Without them every slot
+    // looks empty, which must never pass for a copy that has left.
+    bool CanReadDresser => true;
+
     // The room for a copy of this item, wherever the game would put it.
     RestoreRoom RoomFor(uint itemId);
 
@@ -195,7 +199,7 @@ public sealed class DresserRestoreBatch(IDresserActions game, ActionPacer pacer,
     private StepResult Confirm(RestoreCandidate pick, string name, PickState state)
     {
         if (state.Skip) return StepResult.Done;
-        if (Holds(pick)) return StepResult.Wait;
+        if (!game.CanReadDresser || Holds(pick)) return StepResult.Wait;
 
         restored++;
         restoredPicks.Add(pick);

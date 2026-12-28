@@ -15,13 +15,16 @@ public sealed record DresserPiece(uint ItemId, ushort DresserSlot, byte Stain0, 
     public bool IsDyed => Stain0 != 0 || Stain1 != 0;
 }
 
-// A piece carried in the bags or the armoury chest.
-public sealed record BagPiece(uint ItemId, int Container, int Slot, bool IsDyed, int MateriaCount, bool InGearSet)
+// A piece carried in the bags or the armoury chest. Two readings of the same slot are
+// equal only while the very same copy is in it.
+public sealed record BagPiece(
+    uint ItemId, int Container, int Slot, bool IsDyed, int MateriaCount, bool InGearSet, CopyDetails Details = default)
 {
     public int Key => Container * 1000 + Slot;
 
-    // Putting gear in the dresser strips materia, and a gear set would lose the piece.
-    public bool IsSafe => MateriaCount == 0 && !InGearSet;
+    // Putting gear in the dresser strips materia and a glamour cast on it, and a gear set
+    // would lose the piece.
+    public bool IsSafe => MateriaCount == 0 && Details.GlamourId == 0 && !InGearSet;
 
     // One of the four inventory bags, as opposed to the Armoury Chest. Container is the
     // game's own number for the place, and the bags are the first four.
@@ -195,7 +198,7 @@ public static class SetRegroupPlan
         if (draft.CarriedOnly) notes.Add("Nothing of this set is in the dresser yet.");
         var dyed = draft.Dresser.Count(p => p.IsDyed) + draft.Bags.Count(p => p.IsDyed);
         if (dyed > 0) notes.Add($"{dyed} dyed {Pieces(dyed)} will lose the dye.");
-        if (draft.LeftOut > 0) notes.Add($"{draft.LeftOut} bag {Pieces(draft.LeftOut)} left out (materia or gear set).");
+        if (draft.LeftOut > 0) notes.Add($"{draft.LeftOut} bag {Pieces(draft.LeftOut)} left out (materia, glamour or gear set).");
         if (draft.UniqueFromBags > 0)
             notes.Add($"{draft.UniqueFromBags} unique {Pieces(draft.UniqueFromBags)} " +
                       $"{(draft.UniqueFromBags == 1 ? "comes" : "come")} from your bags; the dresser's own copy stays loose.");

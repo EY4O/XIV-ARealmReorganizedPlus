@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using ARealmReorganized.Logic;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
@@ -98,10 +99,10 @@ public sealed class CollectionWindow : ThemedWindow
 
         if (!plugin.Cabinet.IsFresh)
         {
-            using (ImRaii.TextWrapPos(0f))
-                ImGui.TextColored(Theme.Warning,
-                    "The armoire was not read in this session, so the marks can be old. Click Scan in the main window, " +
-                    "near the armoire, then Refresh here.");
+            Theme.Callout(
+                "The armoire was not read in this session, so the marks can be old. Click Scan in the main window, " +
+                "near the armoire, then Refresh here.",
+                Tone.Warning);
         }
     }
 
@@ -126,7 +127,7 @@ public sealed class CollectionWindow : ThemedWindow
         {
             if (ImGui.Button("Export")) plugin.ExportCollection(outfits);
         }
-        Tip("Write the collection to a text file in a \"collection\" folder next to the plugin.");
+        Tip("Write the collection to a text file in a \"collection\" folder beside the plugin's settings.");
 
         // What is owned but not in the armoire can be stored now, through a preview.
         var canStore = ownedNotStored.Count > 0 && !Busy;
@@ -152,7 +153,7 @@ public sealed class CollectionWindow : ThemedWindow
         var shown = outfits.Where(Matches).ToList();
         if (shown.Count == 0)
         {
-            MainWindow.TextDisabledWrapped(
+            Theme.EmptyState(filter == WishListFilter ? FontAwesomeIcon.Star : FontAwesomeIcon.Search,
                 outfits.Count == 0 ? "The game's data lists no outfit the armoire can hold in full."
                 : filter == WishListFilter && Wished.Count == 0 ? "Tick the box of an outfit to put it on your wish list."
                 : "No outfit matches the filter.");
@@ -186,7 +187,9 @@ public sealed class CollectionWindow : ThemedWindow
         var title = category.Length == 0 ? "Other" : category;
         var all = outfits.Where(o => o.Category == category).ToList();
         var done = all.Count(o => o.Collected);
-        if (!ImGui.CollapsingHeader($"{title} ({done} / {all.Count})###collectionCategory{title}")) return;
+        var open = ImGui.CollapsingHeader($"{title} ({done} / {all.Count})###collectionCategory{title}");
+        Theme.HeaderProgress(all.Count == 0 ? 0f : (float)done / all.Count);
+        if (!open) return;
 
         foreach (var outfit in shown)
             DrawOutfit(outfit);
@@ -195,6 +198,7 @@ public sealed class CollectionWindow : ThemedWindow
 
     private void DrawOutfit(CollectionOutfit outfit)
     {
+        using var row = Theme.Row();
         DrawWish(outfit);
         ImGui.SameLine();
 
@@ -202,10 +206,10 @@ public sealed class CollectionWindow : ThemedWindow
         plugin.MainWindow.TryOnSetOnRightClick(outfit.SetItemId);
 
         ImGui.SameLine();
-        var (status, color) = outfit.Collected ? ("Collected", Theme.Success)
-            : outfit.ReadyToStore ? ($"Owned, {outfit.InArmoire} of {outfit.Pieces.Count} in the armoire", Theme.Info)
-            : ($"{outfit.InArmoire} of {outfit.Pieces.Count} in the armoire, {outfit.Missing} missing", Theme.Warning);
-        ImGui.TextColored(color, status);
+        var (status, tone) = outfit.Collected ? ("Collected", Tone.Success)
+            : outfit.ReadyToStore ? ($"Owned, {outfit.InArmoire} of {outfit.Pieces.Count} in the armoire", Tone.Info)
+            : ($"{outfit.InArmoire} of {outfit.Pieces.Count} in the armoire, {outfit.Missing} missing", Tone.Warning);
+        Theme.Tag(status, tone);
 
         if (!node) return;
         foreach (var piece in outfit.Pieces)
@@ -260,13 +264,13 @@ public sealed class CollectionWindow : ThemedWindow
 
         if (Wished.Count == 0)
         {
-            MainWindow.TextDisabledWrapped(
-                "Your wish list is empty. In the Outfits tab, tick the box of each outfit you want to collect.");
+            Theme.EmptyState(FontAwesomeIcon.Star, "Your wish list is empty.",
+                "In the Outfits tab, tick the box of each outfit you want to collect.");
             return;
         }
         if (shopping.Count == 0)
         {
-            MainWindow.TextDisabledWrapped("No piece is missing for the outfits on your wish list.");
+            Theme.EmptyState(FontAwesomeIcon.CheckCircle, "No piece is missing for the outfits on your wish list.");
             return;
         }
 
@@ -276,6 +280,7 @@ public sealed class CollectionWindow : ThemedWindow
 
         foreach (var item in shopping)
         {
+            using var row = Theme.Row();
             plugin.MainWindow.DrawItemIcon(item.ItemId);
             ImGui.TextUnformatted(plugin.MainWindow.ResolveItemName(item.ItemId));
             plugin.MainWindow.TryOnOnRightClick(item.ItemId);
@@ -284,7 +289,6 @@ public sealed class CollectionWindow : ThemedWindow
             ImGui.SameLine();
             MainWindow.TextDisabledWrapped($"for {string.Join(", ", item.Outfits)}");
             DrawSources(item.ItemId);
-            ImGui.Spacing();
         }
     }
 

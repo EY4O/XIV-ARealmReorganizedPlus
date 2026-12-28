@@ -30,6 +30,16 @@ public sealed record RunSummary(
     private const string StopAction = "Stop";
     private const string GameAction = "Game";
 
+    // The lines a set writes for a piece that came out of the dresser to go into an
+    // outfit, and for the outfit once the game holds it.
+    private const string OutfitAction = "Outfit";
+    private const string TakenOutOutcome = "Taken out";
+    private const string OutfitDone = "Done";
+    private const string SkippedOutcome = "Skipped";
+
+    // The one total that counts a loss.
+    public const string LostLabel = "materia lost";
+
     // What the runner's status starts with when a step failed or timed out.
     private const string FailedStatus = "Failed";
 
@@ -49,7 +59,7 @@ public sealed record RunSummary(
         ("Store", "Done", "stored in the armoire"),
         ("Outfit", "Done", "outfits made or added to"),
         ("Materia", "Retrieved", "materia retrieved"),
-        ("Materia", "Lost", "materia lost"),
+        ("Materia", "Lost", LostLabel),
         ("Discard", "Discarded", "copies discarded"),
     ];
 
@@ -65,6 +75,12 @@ public sealed record RunSummary(
         string? sectionTitle = null;
         var results = new List<string>();
         var notes = new List<SummaryNote>();
+
+        // Pieces taken out of the dresser for a set whose outfit is not made yet. Sets are
+        // worked through one at a time, so an outfit that is done accounts for all of them, and
+        // the line of a skipped set says itself where its piece is.
+        // What is left at the end of the run sits in the bags, however the run ended.
+        var takenOut = new List<LogEntry>();
 
         // The game's error lines since the last log line that was not one. The game says
         // why it stopped a move before the batch writes that the item did not move, so
@@ -83,7 +99,15 @@ public sealed record RunSummary(
         void Close()
         {
             gameSaid.Clear();
-            if (sectionTitle == null) return;
+            if (sectionTitle == null)
+            {
+                takenOut.Clear();
+                return;
+            }
+            foreach (var piece in takenOut)
+                notes.Add(new SummaryNote("In your inventory", piece.Item ?? "",
+                    "It came out of the dresser for an outfit that was not made. It is not lost."));
+            takenOut.Clear();
             sections.Add(new SummarySection(sectionTitle, string.Join(" ", results), notes.ToList()));
             sectionTitle = null;
             results.Clear();
@@ -124,6 +148,9 @@ public sealed record RunSummary(
                 notes.Add(new SummaryNote("Failed", "", entry.Detail, TakeGameSaid()));
             else if (NoteOutcomes.Contains(entry.Outcome) && entry.Action is not (RunAction or TidyAction or StopAction))
                 notes.Add(new SummaryNote(entry.Outcome, entry.Item ?? "", entry.Detail, TakeGameSaid()));
+
+            if (entry.Action == OutfitAction && entry.Outcome == TakenOutOutcome) takenOut.Add(entry);
+            else if (entry.Action == OutfitAction && entry.Outcome is OutfitDone or SkippedOutcome) takenOut.Clear();
 
             // Whatever this line was, the game's lines before it are behind now.
             gameSaid.Clear();

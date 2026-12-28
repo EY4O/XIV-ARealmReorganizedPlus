@@ -39,13 +39,19 @@ public sealed class RunSummaryWindow : ThemedWindow
     {
         if (summary is not { } result) return;
 
-        using (ImRaii.TextWrapPos(0f))
-            ImGui.TextColored(result.Halted ? Theme.Danger : Theme.Success, result.Outcome);
+        // Yellow for a run that went to its end and still left something to look at.
+        Theme.Callout(result.Outcome, result.Halted ? Tone.Danger : result.HasProblem ? Tone.Warning : Tone.Success);
+        ImGui.Spacing();
 
         if (result.Totals.Count > 0)
         {
-            foreach (var total in result.Totals)
-                ImGui.BulletText($"{total.Count} {total.Label}");
+            for (var i = 0; i < result.Totals.Count; i++)
+            {
+                var total = result.Totals[i];
+                var count = total.Count.ToString();
+                if (i > 0 && Theme.On) Theme.SameLineIfFits(Theme.StatTileSize(count, total.Label).X);
+                Theme.StatTile(count, total.Label, total.Label == RunSummary.LostLabel ? Tone.Danger : Tone.Success);
+            }
         }
         else
         {
@@ -78,6 +84,7 @@ public sealed class RunSummaryWindow : ThemedWindow
 
             foreach (var note in section.Notes)
             {
+                using var row = Theme.Row();
                 using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
                     ImGui.TextUnformatted(note.Item.Length == 0 ? note.Outcome : $"{note.Outcome}: {note.Item}");
                 if (note.Detail.Length == 0 && note.GameSaid.Length == 0) continue;

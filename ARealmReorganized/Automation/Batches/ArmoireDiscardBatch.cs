@@ -27,18 +27,30 @@ public interface IDiscardActions : IItemMenuHost
     // True while the bag slot still holds this item.
     bool SlotHolds(CarriedItem item);
 
+    // True while the bag the item is in can be read. An unread bag shows no items at all,
+    // which must never pass for a copy that is gone.
+    bool CanRead(CarriedItem item) => true;
+
+    // True for an item on the player's keep list.
+    bool IsKept(uint itemId) => false;
+
     // True only when the game itself shows the item in the armoire right now.
     bool ArmoireHolds(uint cabinetId);
 
+    // True when a gear set uses the item, and also when the gear sets cannot be read.
     bool InGearSet(uint itemId);
 
-    // True for any gear the Grand Company might take in an Expert Delivery.
+    // True for any gear the Grand Company might take in an Expert Delivery, and also for
+    // an item the game's data says nothing about.
     bool GrandCompanyAccepts(uint itemId);
 
     // Opens the item's own menu, the one a right click opens.
     void OpenItemMenu(CarriedItem item);
 
     DiscardEntry DiscardEntry { get; }
+
+    // True when the open menu is the one of this very bag slot.
+    bool MenuIsFor(CarriedItem item);
 
     // Chooses Discard in the open menu. The game answers by asking for confirmation.
     void ChooseDiscard();
@@ -55,9 +67,9 @@ public interface IDiscardActions : IItemMenuHost
     // The state of the dialog's extra tick box for a unique or untradable item.
     ConfirmTick ConfirmTick => ConfirmTick.None;
 
-    // Sets that tick. The first way is the box's own click. The second way, for a game
-    // that kept Yes disabled after the first, enables Yes directly.
-    void SetConfirmTick(bool secondWay) { }
+    // Sets that tick with the box's own click. The game then enables Yes itself; a dialog
+    // that keeps Yes disabled is never forced.
+    void SetConfirmTick() { }
 
     // Presses the dialog's own button. False when it could not be pressed, in which case
     // nothing was sent.
@@ -76,8 +88,8 @@ public interface IDiscardActions : IItemMenuHost
 // This is the one batch that destroys something, so every guard is looked at again while
 // it runs, not only at the scan. A copy is discarded only when its bag slot still holds
 // the copy the scan saw, the game shows the item in the armoire at that moment, the Grand
-// Company would not take it, no gear set uses it, and the game's confirmation asks to
-// discard that very item. A copy that fails a guard stays in the bags. A confirmation
+// Company would not take it, no gear set uses it, it is not on the keep list, the menu
+// belongs to that bag slot, and the game's confirmation asks to discard that very item. A copy that fails a guard stays in the bags. A confirmation
 // about anything else is answered No and the run halts.
 public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer, ActionLog log)
 {
@@ -100,7 +112,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
             var name = game.ItemName(item.ItemId);
             var state = new PickState();
             steps.Add(new RunStep($"Open the menu of {name}", () => OpenMenu(item, name, state), SendTimeout));
-            steps.Add(new RunStep($"Choose Discard for {name}", () => Choose(name, state), WindowTimeout));
+            steps.Add(new RunStep($"Choose Discard for {name}", () => Choose(item, name, state), WindowTimeout));
             steps.Add(new RunStep($"Confirm the discard of {name}", () => Answer(item, name, state), SendTimeout));
             steps.Add(new RunStep($"Check {name} is gone", () => Verify(item, name, state), VerifyTimeout, EndsItem: true));
         }
@@ -135,12 +147,18 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
         return StepResult.Done;
     }
 
-    private StepResult Choose(string name, PickState state)
+    private StepResult Choose(CarriedItem item, string name, PickState state)
     {
         if (state.Skip) return StepResult.Done;
 
         var entry = game.DiscardEntry;
         if (entry == DiscardEntry.MenuNotOpen) return StepResult.Wait;
+
+        // A menu opened by hand in the meantime belongs to another item, and Discard in
+        // it would ask about that one. It is left open for the player.
+        if (!game.MenuIsFor(item))
+            throw new InvalidOperationException(
+                $"The open menu is not the one of {name}. Nothing was chosen in it. Close it, then scan again.");
 
         if (entry != DiscardEntry.Available)
         {
@@ -154,6 +172,9 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
         }
 
         if (!pacer.TryAcquire("Choose")) return StepResult.Wait;
+        if (!game.SameCopy(item))
+            throw new InvalidOperationException(
+                $"The copy of {name} in that bag slot changed while its menu was open. Close the menu, then scan again.");
 
         game.ChooseDiscard();
         log.Record(Action, "Asked", "Chose Discard in the item's menu.", name);
@@ -180,23 +201,24 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
             throw Refused($"The copy of {name} in that bag slot changed while the game asked.");
         if (!game.ArmoireHolds(item.CabinetId))
             throw Refused($"The game no longer shows {name} in the armoire.");
+        if (KeepReason(item) is { } reason)
+            throw Refused($"{name} must stay: {reason}");
 
         // For a unique or untradable item the game wants a tick before it lets Yes be
         // pressed. The player approved that tick with the batch; the guards above hold.
         if (game.ConfirmTick == ConfirmTick.Unticked)
         {
-            if (state.TickAttempts >= 2)
+            // The game enables Yes in the moment of the click. The next free turn comes a
+            // second later at the earliest; a Yes that is still disabled then stays so.
+            if (!pacer.TryAcquire("Tick")) return StepResult.Wait;
+            if (state.TickSet)
                 throw Refused(
                     $"The game kept Yes disabled for the discard of {name} after the plugin set the tick for a unique or untradable item.");
-            if (!pacer.TryAcquire("Tick")) return StepResult.Wait;
 
-            state.TickAttempts++;
-            game.SetConfirmTick(secondWay: state.TickAttempts == 2);
+            state.TickSet = true;
+            game.SetConfirmTick();
             log.Record(Action, "Ticked",
-                state.TickAttempts == 1
-                    ? "The game asks for a tick to discard a unique or untradable item. The plugin set it."
-                    : "Yes stayed disabled, so the plugin set the tick a second way.",
-                name);
+                "The game asks for a tick to discard a unique or untradable item. The plugin set it.", name);
             return StepResult.Wait;
         }
 
@@ -210,7 +232,7 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
     private StepResult Verify(CarriedItem item, string name, PickState state)
     {
         if (state.Skip) return StepResult.Done;
-        if (game.SlotHolds(item)) return StepResult.Wait;
+        if (!game.CanRead(item) || game.SlotHolds(item)) return StepResult.Wait;
 
         discarded++;
         log.Record(Action, "Discarded", "The armoire keeps its copy.", name);
@@ -227,7 +249,8 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
 
     // Why this copy must stay, or null when it may go.
     private string? KeepReason(CarriedItem item) =>
-        !game.ArmoireHolds(item.CabinetId) ? "The game does not show this item in the armoire right now."
+        game.IsKept(item.ItemId) ? "This item is on your keep list."
+        : !game.ArmoireHolds(item.CabinetId) ? "The game does not show this item in the armoire right now."
         : game.GrandCompanyAccepts(item.ItemId) ? "This item has a sell value, so the Grand Company may take it in an Expert Delivery."
         : game.InGearSet(item.ItemId) ? "A gear set uses this item."
         : null;
@@ -249,6 +272,6 @@ public sealed class ArmoireDiscardBatch(IDiscardActions game, ActionPacer pacer,
     private sealed class PickState
     {
         public bool Skip;
-        public int TickAttempts;
+        public bool TickSet;
     }
 }

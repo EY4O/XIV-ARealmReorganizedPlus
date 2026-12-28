@@ -67,7 +67,8 @@ public sealed class WhatsNewWindow : ThemedWindow
             var title = $"Version {WhatsNew.Text(notes.Version)}";
             if (i == 0)
             {
-                Theme.Section(title);
+                Theme.Pill(title, Tone.Accent);
+                ImGui.Spacing();
                 DrawChanges(notes);
                 continue;
             }

@@ -27,9 +27,11 @@ public enum TidyStage
 // "store owned pieces" is the three armoire stages for the pieces it names.
 //
 // Which items a stage takes is the player's choice, made once: every item its list
-// offers, with three exceptions. Taking duplicates out keeps to the scan's own ticks, so
-// one copy of each item stays in the dresser. Nothing a gear set uses is stored. An item
-// with materia is stored only after the retrieval stage has emptied it.
+// offers, with these exceptions. Taking duplicates out and discarding keep to the scan's
+// own ticks, so one copy of each item stays in the dresser, and no copy with materia, a
+// dye or a glamour is discarded. Nothing a gear set uses is taken out of the dresser or
+// stored. An item with materia is stored only after the retrieval stage has emptied it,
+// and not at all while the game could take a more valuable copy in its place.
 public sealed class TidyPlan
 {
     public const string TidyAllName = "Tidy all";
@@ -106,13 +108,13 @@ public sealed class TidyPlan
     // An item that still has materia here kept it through the retrieval stage, or never
     // had that stage's turn; storing it would destroy the materia, so it stays.
     public IReadOnlyList<StoreCandidate> StorePicks(IEnumerable<StoreCandidate> candidates) =>
-        candidates.Where(c => Wants(c.Item.ItemId) && !c.Item.InGearSet && c.Item.MateriaCount == 0).ToList();
+        candidates.Where(c => Wants(c.Item.ItemId) && !c.Item.InGearSet && c.Item.MateriaCount == 0 && !c.IsAmbiguous).ToList();
 
     public IReadOnlyList<RestoreCandidate> DuplicatePicks(IEnumerable<RestoreCandidate> candidates) =>
         candidates.Where(c => Wants(c.ItemId) && c.SelectedByDefault).ToList();
 
     public IReadOnlyList<DiscardCandidate> DiscardPicks(IEnumerable<DiscardCandidate> candidates) =>
-        candidates.Where(c => Wants(c.Item.ItemId)).ToList();
+        candidates.Where(c => Wants(c.Item.ItemId) && c.SelectedByDefault).ToList();
 
     public IReadOnlyList<SetCandidate> SetPicks(IEnumerable<SetCandidate> candidates) =>
         onlyItems == null ? candidates.ToList() : [];

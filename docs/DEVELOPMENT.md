@@ -43,6 +43,7 @@ dotnet test ARealmReorganized.sln
 | `WhatsNewTests` | When the notes of a version are due, which versions the window lists, and that every version has notes |
 | `RunProgressTests` | Progress counted in items, the estimate of the time left and how it is worded |
 | `LimitsTests` | The player's limits and pace stay inside their safe ranges, whatever the config file holds |
+| `CarriedCopyTests` | Two unlike copies in one place, what stays in the bags in stage 2, gear sets that cannot be read, and the data kept for each character |
 | `DresserRestoreBatchTests` | Which duplicate copies are ticked; taking copies out of the dresser, refusals, the free-slot limit |
 | `RestoreRoomTests` | Room for dresser gear by where it lands: the bags or an Armoury Chest section, each with its own free slots |
 | `ArmoireStoreBatchTests` | Which carried items are ticked; the armoire's item keys; the store sequence and its confirmation check |
@@ -57,6 +58,8 @@ dotnet test ARealmReorganized.sln
 | `OutfitCollectionTests` | Which outfits the collection lists, the state of each piece, when an outfit counts as collected, the order inside a category, the shopping list and the export |
 | `DuplicateDetectionTests`, `InventoryGroupingTests`, `OutfitSetsTests` | The original plugin's logic |
 
+GitHub runs the same build and tests on every push and pull request (`.github/workflows/build.yml`).
+
 The tests cannot start the game. Anything that touches it needs a manual check in game after a change.
 
 ## Armoire badges, on hold
@@ -65,7 +68,7 @@ The code for a badge on item icons is in the repository but switched off: `Plugi
 
 ## The probe
 
-`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, which dresser functions the game calls, which objects stand near the character, which one is interacted with, and how the character's condition flags change. At a Grand Company's delivery window it also writes down the game's Expert Delivery list, and every piece of carried gear for which the plugin's own rule disagrees with it. It sends nothing to the game. The file is saved in a `probe` folder next to the plugin DLL.
+`/arr probe` starts and stops a read-only recording. While it runs it writes down which game windows open, what they hold, what each click sends, which dresser functions the game calls, which objects stand near the character, which one is interacted with, and how the character's condition flags change. At a Grand Company's delivery window it also writes down the game's Expert Delivery list, and every piece of carried gear for which the plugin's own rule disagrees with it. It sends nothing to the game. It leaves out the names of other players, and of companions and retainers. The file is saved in a `probe` folder beside the plugin's settings (`%AppData%\XIVLauncher\pluginConfigs\ARealmReorganizedPlus`).
 
 Use it when a game patch changes a window and a batch starts to halt: do the action once by hand while recording, then compare the recording with what `Automation/Game` sends. The armoire's location and store messages, the outfit function's arguments, the materia path and the way the dresser and the armoire open and close were all read off such recordings.
 
@@ -86,8 +89,8 @@ python tools/release.py
 
 The script only prepares a release on this computer. It publishes nothing.
 
-1. It checks that the branch is `plus`, that nothing is uncommitted, that the version's tag is new, that the manifest's `RepoUrl` is the `release` remote, and that the README changelog and `WhatsNew.cs` have the version. A failed check stops it before the build.
-2. It builds the `Release` configuration, which must have no warnings, and runs the tests.
+1. It checks that the branch is `plus`, that no file is changed or new without a commit, that the version's tag is new, that the manifest's `RepoUrl` is the `release` remote, and that the README changelog and `WhatsNew.cs` have the version. A failed check stops it before the build. It also warns when the commit is not on the `release` remote yet.
+2. It builds the `Release` configuration from scratch, which must have no warnings, and runs the tests.
 3. It writes `latest.zip`, a `notes.md` draft and `feed-entry.json` to `publish/<version>/`. Git ignores that folder.
 4. It prints the commands that are left: the push, the GitHub release, and the feed entry on the plugin site. A person runs those.
 

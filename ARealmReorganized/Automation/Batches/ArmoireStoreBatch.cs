@@ -14,6 +14,18 @@ public interface IArmoireActions
     // True while the bag slot still holds this item.
     bool SlotHolds(CarriedItem item);
 
+    // True while the bag slot holds the very copy the scan saw: the same item, with the
+    // same dyes, materia, glamour and quality, and no gear set that has started to use it.
+    bool SameCopy(CarriedItem item);
+
+    // True while the bag the item is in can be read. An unread bag shows no items at all,
+    // which must never pass for an item that has left.
+    bool CanRead(CarriedItem item) => true;
+
+    // True when another copy in the same place would lose more than this one, as
+    // CarriedItem.HasRiskyTwin has it, by what the bags hold right now.
+    bool HasRiskyTwin(CarriedItem item) => false;
+
     bool IsStored(uint cabinetId);
 
     // Chooses an entry of the window's location list.
@@ -38,10 +50,10 @@ public interface IArmoireActions
 }
 
 // Stores the picked items in the armoire, one at a time, through the armoire's own window.
-// For each item: check it is still in its bag slot, show the right location, ask the
-// window to store it, read the game's confirmation, and press Yes only when that
-// confirmation names the item that was asked for. Then wait until the game shows the item
-// in the armoire and gone from the bag.
+// For each item: check the copy in its bag slot is still the one the scan saw, show the
+// right location, ask the window to store it, read the game's confirmation, and press Yes
+// only when that confirmation names the item that was asked for and the copy is still the
+// same. Then wait until the game shows the item in the armoire and gone from the bag.
 public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, ActionLog log)
 {
     public const string Action = "Store";
@@ -62,8 +74,8 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
             var item = pick.Item;
             var name = game.ItemName(item.ItemId);
             var state = new PickState();
-            steps.Add(new RunStep($"Find {name}", () => ShowLocation(item, name, state), SendTimeout));
-            steps.Add(new RunStep($"Store {name}", () => Request(item, name, state), SendTimeout));
+            steps.Add(new RunStep($"Find {name}", () => ShowLocation(pick, name, state), SendTimeout));
+            steps.Add(new RunStep($"Store {name}", () => Request(pick, name, state), SendTimeout));
             steps.Add(new RunStep($"Confirm {name}", () => Answer(item, name, state), DialogTimeout));
             steps.Add(new RunStep($"Check {name}", () => Verify(item, name, state), VerifyTimeout, EndsItem: true));
         }
@@ -73,11 +85,11 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
 
     // Makes the window list the bags this item is in. The window shows one location at a
     // time, and only asks about items in the one it is showing.
-    private StepResult ShowLocation(CarriedItem item, string name, PickState state)
+    private StepResult ShowLocation(StoreCandidate pick, string name, PickState state)
     {
+        var item = pick.Item;
         RequireWindow();
-        if (!game.SlotHolds(item))
-            throw new InvalidOperationException($"{name} is no longer where the scan saw it. Scan again before the next batch.");
+        RequireSameCopy(item, name);
 
         if (game.IsStored(item.CabinetId))
         {
@@ -87,6 +99,8 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
             return StepResult.Done;
         }
 
+        if (LeaveOutTwin(pick, name, state)) return StepResult.Done;
+
         if (shownLocation == item.Location) return StepResult.Done;
         if (!pacer.TryAcquire("Location")) return StepResult.Wait;
 
@@ -95,12 +109,13 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
         return StepResult.Done;
     }
 
-    private StepResult Request(CarriedItem item, string name, PickState state)
+    private StepResult Request(StoreCandidate pick, string name, PickState state)
     {
         if (state.Skip) return StepResult.Done;
+        var item = pick.Item;
         RequireWindow();
-        if (!game.SlotHolds(item))
-            throw new InvalidOperationException($"{name} is no longer where the scan saw it. Scan again before the next batch.");
+        RequireSameCopy(item, name);
+        if (LeaveOutTwin(pick, name, state)) return StepResult.Done;
 
         // A dialog nobody asked for would get the answer meant for this item.
         if (game.ConfirmDialogText != null)
@@ -123,12 +138,11 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
         if (text == null) return StepResult.Wait;
 
         if (!Mentions(text, name) && !Mentions(text, game.ItemSingular(item.ItemId)))
-        {
-            var answeredNo = game.PressNo();
-            throw new InvalidOperationException(
-                $"The game asked about something other than {name}: \"{Shorten(text)}\". " +
-                (answeredNo ? "It was answered No, and nothing was stored." : "Answer it No yourself; nothing was stored."));
-        }
+            throw Refused($"The game asked about something other than {name}: \"{Shorten(text)}\".");
+
+        // The last look before the item leaves the bags for good.
+        if (!game.SameCopy(item))
+            throw Refused($"The copy of {name} in that bag slot changed while the game asked.");
 
         if (!pacer.TryAcquire("Confirm")) return StepResult.Wait;
         if (!game.PressYes()) return StepResult.Wait;
@@ -141,7 +155,7 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
     private StepResult Verify(CarriedItem item, string name, PickState state)
     {
         if (state.Skip) return StepResult.Done;
-        if (!game.IsStored(item.CabinetId) || game.SlotHolds(item)) return StepResult.Wait;
+        if (!game.IsStored(item.CabinetId) || !game.CanRead(item) || game.SlotHolds(item)) return StepResult.Wait;
 
         stored++;
         log.Record(Action, "Done", "In the armoire.", name);
@@ -153,6 +167,32 @@ public sealed class ArmoireStoreBatch(IArmoireActions game, ActionPacer pacer, A
         var left = picked - stored - skipped;
         log.Record(Action, "Batch done", $"{stored} stored in the armoire, {skipped} skipped, {left} not started.");
         return StepResult.Done;
+    }
+
+    private void RequireSameCopy(CarriedItem item, string name)
+    {
+        if (!game.SameCopy(item))
+            throw new InvalidOperationException(
+                $"{name} is no longer where the scan saw it, or the copy there changed. Scan again before the next batch.");
+    }
+
+    // A copy that came into the same place after the player approved the list, and that
+    // would lose more than the approved one. The game could take it, so neither goes. A
+    // pick that said so in its note was approved with that.
+    private bool LeaveOutTwin(StoreCandidate pick, string name, PickState state)
+    {
+        if (pick.IsAmbiguous || !game.HasRiskyTwin(pick.Item)) return false;
+        log.Record(Action, "Left out", $"{ArmoireStorePlan.AmbiguousNote} Both stay where they are.", name);
+        state.Skip = true;
+        skipped++;
+        return true;
+    }
+
+    private InvalidOperationException Refused(string what)
+    {
+        var answeredNo = game.PressNo();
+        return new InvalidOperationException(
+            $"{what} " + (answeredNo ? "It was answered No, and nothing was stored." : "Answer it No yourself; nothing was stored."));
     }
 
     private void RequireWindow()

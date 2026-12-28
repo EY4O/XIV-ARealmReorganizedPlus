@@ -83,8 +83,8 @@ public sealed class BatchPreviewWindow : ThemedWindow
         ImGui.TextWrapped(batch.Summary);
         ImGui.Spacing();
         if (state.Info != null) MainWindow.TextDisabledWrapped(state.Info);
-        if (state.Caution != null) Colored(Theme.Danger, state.Caution);
-        if (state.Blocker != null) Colored(Theme.Warning, state.Blocker);
+        if (state.Caution != null) Theme.Callout(state.Caution, Tone.Danger);
+        if (state.Blocker != null) Theme.Callout(state.Blocker, Tone.Warning);
         ImGui.Spacing();
 
         var footerHeight = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
@@ -113,13 +113,14 @@ public sealed class BatchPreviewWindow : ThemedWindow
     {
         foreach (var row in rows)
         {
+            using var line = Theme.Row();
+            ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(row.Name);
             if (row.Note.Length == 0) continue;
             ImGui.SameLine();
             if (row.Warn)
             {
                 using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
-                using (ImRaii.TextWrapPos(0f))
                     ImGui.TextUnformatted(row.Note);
             }
             else
@@ -127,10 +128,5 @@ public sealed class BatchPreviewWindow : ThemedWindow
                 MainWindow.TextDisabledWrapped(row.Note);
             }
         }
-    }
-
-    private static void Colored(Vector4 color, string text)
-    {
-        using (ImRaii.TextWrapPos(0f)) ImGui.TextColored(color, text);
     }
 }

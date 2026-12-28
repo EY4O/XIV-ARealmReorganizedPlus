@@ -24,6 +24,16 @@ public static class KeepRules
     public static bool Locks(KeepList keep, SetCandidate set) =>
         keep.Holds(set.SetItemId) || KeptPiece(keep, set) != 0;
 
+    // An item a gear set uses stays in the dresser: the armoire cannot give it back to the
+    // set, and in the bags it could be mistaken for the copy the set uses. gearSetItems is
+    // null when the gear sets cannot be read, and then every item counts as used.
+    public static bool UsedByGearSet(IReadOnlySet<uint>? gearSetItems, uint itemId) =>
+        gearSetItems == null || gearSetItems.Contains(itemId);
+
+    // An outfit comes apart as a whole, so one such piece keeps all of it.
+    public static bool UsedByGearSet(IReadOnlySet<uint>? gearSetItems, OutfitCandidate outfit) =>
+        outfit.Pieces.Any(p => UsedByGearSet(gearSetItems, p.ItemId));
+
     // The kept piece that locks this outfit, or 0 when no piece of it is kept.
     public static uint KeptPiece(KeepList keep, OutfitCandidate outfit) =>
         keep.FirstHeld(outfit.Pieces.Select(p => p.ItemId));

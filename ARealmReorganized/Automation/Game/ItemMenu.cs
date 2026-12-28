@@ -159,6 +159,16 @@ internal static unsafe class ItemMenu
         agent->OpenForItemSlot((InventoryType)item.Container, item.Slot, 0, inventory->GetAddonId());
     }
 
+    // True when the game says its item menu is about this very bag slot. The menu window
+    // itself does not name the item it is for.
+    public static bool IsFor(CarriedItem item)
+    {
+        var agent = AgentInventoryContext.Instance();
+        return agent != null
+               && agent->TargetInventoryId == (InventoryType)item.Container
+               && agent->TargetInventorySlotId == item.Slot;
+    }
+
     public static MenuEntry Find(string entryText)
     {
         var values = GameWindows.Values(Addon);

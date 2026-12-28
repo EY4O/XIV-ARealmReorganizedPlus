@@ -26,7 +26,13 @@ internal sealed class AboutTab(Plugin plugin)
         var manifest = Service.PluginInterface.Manifest;
 
         ImGui.Spacing();
-        Centered($"{manifest.Name} - {manifest.AssemblyVersion}", disabled: false);
+        ImGui.SetWindowFontScale(1.5f);
+        Centered(manifest.Name, disabled: false);
+        ImGui.SetWindowFontScale(1f);
+        var version = $"Version {manifest.AssemblyVersion}";
+        ImGui.SetCursorPosX(
+            Math.Max(0, (ImGui.GetContentRegionAvail().X - Theme.PillWidth(version)) / 2) + ImGui.GetCursorPosX());
+        Theme.Pill(version, Tone.Accent);
         Centered("Tidy up your glam collection.", disabled: true);
         ImGui.Dummy(new System.Numerics.Vector2(0, 4 * ImGuiHelpers.GlobalScale));
         var buttonWidth = ImGui.CalcTextSize(WhatsNewLabel).X + ImGui.GetStyle().FramePadding.X * 2;
@@ -43,7 +49,9 @@ internal sealed class AboutTab(Plugin plugin)
         Theme.Section("Commands");
         foreach (var (command, effect) in Commands)
         {
-            ImGui.TextUnformatted(command);
+            using var row = Theme.Row();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Theme.AccentText, command);
             ImGui.SameLine(140 * ImGuiHelpers.GlobalScale);
             MainWindow.TextDisabledWrapped(effect);
         }

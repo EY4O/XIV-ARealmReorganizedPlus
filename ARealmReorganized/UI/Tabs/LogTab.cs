@@ -27,7 +27,7 @@ internal sealed class LogTab
         ImGui.InputTextWithHint("##logFilter", "Filter (action, item, result, detail)", ref filter, 128);
         ImGui.SameLine();
         if (ImGui.Button("Save log")) plugin.SaveLog();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Write the whole log to a text file next to the plugin.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Write the whole log to a text file in a \"logs\" folder beside the plugin's settings.");
         ImGui.SameLine();
         if (ImGui.Button("Clear log")) plugin.ActionLog.Clear();
         ImGui.SameLine();
@@ -68,11 +68,26 @@ internal sealed class LogTab
             ImGui.TableNextColumn();
             ImGui.TextUnformatted(entry.Item ?? "");
             ImGui.TableNextColumn();
-            ImGui.TextUnformatted(entry.Outcome);
+            var tone = ToneOf(entry);
+            using (ImRaii.PushColor(ImGuiCol.Text, Theme.Color(tone), tone != Tone.Neutral))
+                ImGui.TextUnformatted(entry.Outcome);
             ImGui.TableNextColumn();
             ImGui.TextWrapped(entry.Detail);
         }
     }
+
+    // What a line is to the player: something that worked, something to look at, or a stop.
+    // The steps on the way to a result keep the plain text colour.
+    private static Tone ToneOf(LogEntry entry) => entry.Outcome switch
+    {
+        "Done" or "Discarded" or "Retrieved" or "Batch done" or "Plan complete" or "Plan done" => Tone.Success,
+        "Skipped" or "Left out" or "Kept" or "Refused" or "No room" or "Finished" or "Ended early"
+            or "Plan paused" or "Plan ended" or "Stage skipped" or "Cancelled" => Tone.Warning,
+        "Halted" or "Lost" or "Not started" => Tone.Danger,
+        "Ended" when entry.Detail.StartsWith("Failed", StringComparison.Ordinal) => Tone.Danger,
+        "Started" or "Stage started" => Tone.Accent,
+        _ => Tone.Neutral,
+    };
 
     private bool Matches(LogEntry entry) =>
         Contains(entry.Action) || Contains(entry.Item) || Contains(entry.Outcome) || Contains(entry.Detail);

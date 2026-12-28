@@ -45,6 +45,7 @@ internal sealed unsafe class SetActions : ISetActions
     }
 
     public bool IsDresserOpen => dresser.IsDresserOpen;
+    public bool CanReadDresser => dresser.CanReadDresser;
     public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1) => dresser.SlotHolds(slot, itemId, stain0, stain1);
     public RestoreRoom RoomFor(uint itemId) => dresser.RoomFor(itemId);
     public bool IsUnique(uint itemId) => dresser.IsUnique(itemId);
@@ -103,11 +104,7 @@ internal sealed unsafe class SetActions : ISetActions
             {
                 var slot = container->GetInventorySlot(i);
                 if (slot == null || slot->ItemId == 0 || !setPieceIds.Contains(slot->ItemId)) continue;
-                result.Add(new BagPiece(
-                    slot->ItemId, (int)type, i,
-                    IsDyed: slot->GetStain(0) != 0 || slot->GetStain(1) != 0,
-                    MateriaCount: slot->GetMateriaCount(),
-                    InGearSet: gearSetItems.Contains(slot->ItemId)));
+                if (BagSlots.PieceAt((int)type, i, gearSetItems) is { } piece) result.Add(piece);
             }
         }
         return result;
@@ -139,15 +136,12 @@ internal sealed unsafe class SetActions : ISetActions
         return result;
     }
 
-    public bool BagSlotHolds(int container, int slot, uint itemId)
-    {
-        var manager = InventoryManager.Instance();
-        if (manager == null) return false;
-        var box = manager->GetInventoryContainer((InventoryType)container);
-        if (box == null || !box->IsLoaded || slot >= box->Size) return false;
-        var item = box->GetInventorySlot(slot);
-        return item != null && item->ItemId == itemId;
-    }
+    public bool BagSlotHolds(int container, int slot, uint itemId) => BagSlots.Holds(container, slot, itemId);
+
+    public BagPiece? BagPieceAt(int container, int slot) =>
+        BagSlots.PieceAt(container, slot, ArmoireActions.GearSetItemIds());
+
+    public bool CanReadBag(int container) => BagSlots.CanRead(container);
 
     public int GlamourPrisms()
     {

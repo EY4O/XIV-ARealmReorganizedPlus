@@ -68,14 +68,14 @@ internal sealed unsafe class RetainerCacheService
 
         // If the snapshot is byte-identical to the cached one, just bump the in-memory
         // RefreshedAt (so "X ago" stays accurate in the UI) and skip the disk write.
-        if (plugin.Config.CachedRetainers.TryGetValue(activeId, out var existing)
+        if (plugin.Caches.Retainers.TryGetValue(activeId, out var existing)
             && EntriesEqual(existing.Entries, newEntries))
         {
             existing.RefreshedAt = now;
             return;
         }
 
-        plugin.Config.CachedRetainers[activeId] = new RetainerInventoryCache
+        plugin.Caches.Retainers[activeId] = new RetainerInventoryCache
         {
             Name = retainer->NameString,
             RefreshedAt = now,
@@ -86,7 +86,7 @@ internal sealed unsafe class RetainerCacheService
 
     private void PruneFiredRetainers(RetainerManager* manager)
     {
-        if (plugin.Config.CachedRetainers.Count == 0) return;
+        if (plugin.Caches.Retainers.Count == 0) return;
 
         var liveIds = new HashSet<ulong>();
         foreach (var retainer in manager->Retainers)
@@ -96,7 +96,7 @@ internal sealed unsafe class RetainerCacheService
         // can't tell apart "no retainers visible right now" from "retainer was fired".
         if (liveIds.Count == 0) return;
 
-        var removed = DictionaryPrune.RemoveKeysWhere(plugin.Config.CachedRetainers, id => !liveIds.Contains(id));
+        var removed = DictionaryPrune.RemoveKeysWhere(plugin.Caches.Retainers, id => !liveIds.Contains(id));
         if (removed > 0) plugin.Config.Save();
     }
 

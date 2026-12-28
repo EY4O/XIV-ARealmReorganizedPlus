@@ -33,6 +33,9 @@ public interface IMateriaActions : IItemMenuHost
 
     RetrieveEntry RetrieveEntry { get; }
 
+    // True when the open menu is the one of this very bag slot.
+    bool MenuIsFor(CarriedItem item) => true;
+
     // Chooses Retrieve Materia in the open menu.
     void ChooseRetrieve();
 
@@ -86,7 +89,7 @@ public sealed class MateriaRetrieveBatch(IMateriaActions game, ActionPacer pacer
             {
                 var state = new RoundState();
                 steps.Add(new RunStep($"Open the menu of {name}", () => OpenMenu(item, name, itemState, state), SendTimeout));
-                steps.Add(new RunStep($"Choose retrieval for {name}", () => Choose(name, itemState, state), WindowTimeout));
+                steps.Add(new RunStep($"Choose retrieval for {name}", () => Choose(item, name, itemState, state), WindowTimeout));
                 steps.Add(new RunStep($"Begin retrieval from {name}", () => Begin(item, name, state), WindowTimeout));
                 steps.Add(new RunStep($"Retrieve from {name}", () => AwaitRetrieval(item, name, state), RetrievalTimeout));
                 steps.Add(new RunStep($"Result for {name}", () => Result(name, state), SendTimeout, EndsItem: true));
@@ -138,12 +141,17 @@ public sealed class MateriaRetrieveBatch(IMateriaActions game, ActionPacer pacer
         return StepResult.Done;
     }
 
-    private StepResult Choose(string name, ItemState itemState, RoundState state)
+    private StepResult Choose(CarriedItem item, string name, ItemState itemState, RoundState state)
     {
         if (state.Skip) return StepResult.Done;
 
         var entry = game.RetrieveEntry;
         if (entry == RetrieveEntry.MenuNotOpen) return StepResult.Wait;
+
+        // A menu opened by hand in the meantime belongs to another item.
+        if (!game.MenuIsFor(item))
+            throw new InvalidOperationException(
+                $"The open menu is not the one of {name}. Nothing was chosen in it. Close it, then scan again.");
 
         if (entry != RetrieveEntry.Available)
         {

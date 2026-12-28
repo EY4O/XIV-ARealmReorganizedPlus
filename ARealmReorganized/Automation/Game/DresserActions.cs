@@ -174,6 +174,23 @@ internal sealed unsafe class DresserActions : IDresserActions
         return ids;
     }
 
+    // The game says whether it has the dresser's contents. An outfit or an item in any slot
+    // is as good a sign, for a game version that keeps that mark elsewhere.
+    public bool CanReadDresser
+    {
+        get
+        {
+            var manager = MirageManager.Instance();
+            if (manager == null) return false;
+            if (manager->PrismBoxLoaded) return true;
+            foreach (var id in manager->PrismBoxItemIds)
+            {
+                if (id != 0) return true;
+            }
+            return false;
+        }
+    }
+
     public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1)
     {
         var manager = MirageManager.Instance();

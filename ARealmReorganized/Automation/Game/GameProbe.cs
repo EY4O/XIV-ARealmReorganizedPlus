@@ -15,6 +15,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using ObjectKind = Dalamud.Game.ClientState.Objects.Enums.ObjectKind;
 
 namespace ARealmReorganized.Automation.Game;
 
@@ -195,7 +196,7 @@ internal sealed unsafe class GameProbe : IDisposable
 
         try
         {
-            var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "probe");
+            var folder = Plugin.DataFolder("probe");
             Directory.CreateDirectory(folder);
             var path = Path.Combine(folder, $"probe-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
@@ -317,13 +318,24 @@ internal sealed unsafe class GameProbe : IDisposable
     private void OnConditionChange(ConditionFlag flag, bool value) =>
         Guarded(() => Write($"condition {flag}({(int)flag}) = {value}"));
 
+    // The recording is a file the player may send to somebody. A character's name, and the
+    // name a player gave to a companion or a retainer, belongs to that player and says
+    // nothing about the game's windows, so it is left out. Both kinds of object, the
+    // game's own and Dalamud's, number their kinds the same way.
+    private static string ObjectName(int kind, string name) => (ObjectKind)kind switch
+    {
+        ObjectKind.Pc or ObjectKind.BattleNpc or ObjectKind.Mount or ObjectKind.Companion
+            or ObjectKind.Retainer or ObjectKind.Ornament or ObjectKind.FollowMount => "(name left out)",
+        _ => Clean(name),
+    };
+
     private static string DescribeObject(GameObject* target)
     {
         if (target == null) return "none";
         var position = (Vector3)target->Position;
         var player = Service.ObjectTable.LocalPlayer;
         var distance = player == null ? "unknown" : Vector3.Distance(player.Position, position).ToString("F2");
-        return $"kind={target->ObjectKind} baseId={target->BaseId} \"{Clean(target->NameString)}\" " +
+        return $"kind={target->ObjectKind} baseId={target->BaseId} \"{ObjectName((int)target->ObjectKind, target->NameString)}\" " +
                $"position=({position.X:F2}, {position.Y:F2}, {position.Z:F2}) distance={distance} hitbox={target->HitboxRadius:F2}";
     }
 
@@ -347,7 +359,7 @@ internal sealed unsafe class GameProbe : IDisposable
             .ToList();
         foreach (var o in near)
         {
-            Write($"kind={o.ObjectKind} baseId={o.BaseId} \"{Clean(o.Name.TextValue)}\" targetable={o.IsTargetable} " +
+            Write($"kind={o.ObjectKind} baseId={o.BaseId} \"{ObjectName((int)o.ObjectKind, o.Name.TextValue)}\" targetable={o.IsTargetable} " +
                   $"position=({o.Position.X:F2}, {o.Position.Y:F2}, {o.Position.Z:F2}) " +
                   $"distance={Vector3.Distance(player.Position, o.Position):F2} hitbox={o.HitboxRadius:F2}");
         }
@@ -411,7 +423,7 @@ internal sealed unsafe class GameProbe : IDisposable
                 }
                 Write($"    DIFFERENT rule={ruleSays} game={gameSays} item={slot->ItemId} \"{Name(slot->ItemId)}\" " +
                       $"rarity={row.Value.Rarity} sellPrice={row.Value.PriceLow} itemLevel={row.Value.LevelItem.RowId} " +
-                      $"in={type}[{i}] gearSet={gearSets.Contains(slot->ItemId)}");
+                      $"in={type}[{i}] gearSet={gearSets?.Contains(slot->ItemId) ?? false}");
             }
         }
         Write($"  expert delivery, carried gear where the rule and the game agree: {agree}");

@@ -1,6 +1,7 @@
 using System.Numerics;
 using ARealmReorganized.Automation.Batches;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 
 namespace ARealmReorganized.UI.Tabs;
@@ -23,6 +24,7 @@ internal sealed class ArmoireTab
     {
         using var wrap = MainWindow.RowWrap();
         var kept = main.IsKept(itemId);
+        var inGearSet = main.IsUsedByGearSet(itemId);
         var candidate = main.TransferCandidateFor(itemId);
         if (candidate == null)
         {
@@ -35,10 +37,11 @@ internal sealed class ArmoireTab
             var outfitId = main.OutfitOf(itemId);
             if (outfitId != 0)
             {
+                var outfit = main.OutfitCandidateFor(outfitId);
                 ImGui.SameLine();
                 MainWindow.TextDisabledWrapped(
                     kept ? $"in outfit {main.ResolveItemName(outfitId)}, which stays whole while this piece is kept"
-                    : main.OutfitCandidateFor(outfitId) != null
+                    : outfit != null && !main.IsUsedByGearSet(outfit)
                         ? $"in outfit {main.ResolveItemName(outfitId)}, moves when that outfit is ticked"
                         : $"in outfit {main.ResolveItemName(outfitId)}, stays there");
             }
@@ -48,13 +51,14 @@ internal sealed class ArmoireTab
 
         var slot = candidate.SlotIndex;
         var picked = main.IsTransferPicked(slot);
-        using (ImRaii.Disabled(main.BatchLocked || kept))
+        using (ImRaii.Disabled(main.BatchLocked || kept || inGearSet))
         {
             if (ImGui.Checkbox($"##transfer{slot}", ref picked)) main.SetTransferPicked(slot, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(kept
                 ? "On your keep list. Take it off the list with the lock at the end of the row."
+                : inGearSet ? "A gear set uses this item, so it stays in the dresser."
                 : "Ticked items move from the dresser to your inventory, then into the armoire.");
 
         ImGui.SameLine();
@@ -62,6 +66,7 @@ internal sealed class ArmoireTab
         ImGui.TextUnformatted(main.ResolveItemName(itemId));
         main.TryOnOnRightClick(itemId);
         if (kept) MainWindow.DrawKeptMark();
+        if (inGearSet) MainWindow.DrawGearSetMark();
         if (candidate.Note.Length > 0)
         {
             ImGui.SameLine();
@@ -84,14 +89,16 @@ internal sealed class ArmoireTab
         using var wrap = MainWindow.RowWrap();
         var heldBy = main.KeptPieceOf(outfit);
         var kept = main.IsKept(outfit.SetItemId) || heldBy != 0;
+        var inGearSet = main.IsUsedByGearSet(outfit);
         var picked = main.IsOutfitPicked(outfit.DresserSlot);
-        using (ImRaii.Disabled(main.BatchLocked || kept))
+        using (ImRaii.Disabled(main.BatchLocked || kept || inGearSet))
         {
             if (ImGui.Checkbox($"##outfit{outfit.DresserSlot}", ref picked)) main.SetOutfitPicked(outfit.DresserSlot, picked);
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(kept
                 ? "On your keep list, or one of its pieces is. The outfit stays whole."
+                : inGearSet ? "A gear set uses one of its pieces, so the outfit stays whole."
                 : "A ticked outfit is taken apart: its pieces move to your inventory, then into the armoire.\n" +
                   "A piece the armoire holds already stays in your bags, for the Discard copies batch.");
 
@@ -100,6 +107,7 @@ internal sealed class ArmoireTab
         ImGui.TextUnformatted(outfit.Name);
         main.TryOnSetOnRightClick(outfit.SetItemId);
         if (kept) MainWindow.DrawKeptMark();
+        if (inGearSet) MainWindow.DrawGearSetMark();
         if (outfit.Note.Length > 0)
         {
             ImGui.SameLine();
@@ -116,7 +124,7 @@ internal sealed class ArmoireTab
         var outfits = main.OutfitCandidates;
         if (storable.Count == 0 && outfits.Count == 0)
         {
-            MainWindow.TextDisabledWrapped("Nothing in your dresser is currently armoire-eligible.");
+            Theme.EmptyState(FontAwesomeIcon.CheckCircle, "Nothing in your dresser can go to the armoire.");
             return;
         }
 

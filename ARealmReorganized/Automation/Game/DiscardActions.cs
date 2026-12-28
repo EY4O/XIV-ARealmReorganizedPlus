@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using ARealmReorganized.Automation.Batches;
 using Dalamud.Game;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using LuminaItem = Lumina.Excel.Sheets.Item;
 
@@ -23,10 +22,12 @@ internal sealed unsafe class DiscardActions : IDiscardActions
     private const string DiscardEntryText = "Discard";
 
     private readonly ArmoireActions armoire;
+    private readonly Func<uint, bool> isKept;
 
-    public DiscardActions(ArmoireActions armoire)
+    public DiscardActions(ArmoireActions armoire, Func<uint, bool> isKept)
     {
         this.armoire = armoire;
+        this.isKept = isKept;
     }
 
     public bool IsBusyWindowOpen => GameWindows.Open(DresserAddon) != null || GameWindows.Open(ArmoireAddon) != null;
@@ -45,30 +46,23 @@ internal sealed unsafe class DiscardActions : IDiscardActions
     // Every carried copy of an item the armoire already holds.
     public IReadOnlyList<CarriedItem> ReadHeldCopies() => armoire.ReadCarriedHeld();
 
-    public bool SameCopy(CarriedItem item)
-    {
-        var manager = InventoryManager.Instance();
-        if (manager == null) return false;
-        var container = manager->GetInventoryContainer((InventoryType)item.Container);
-        if (container == null || !container->IsLoaded || item.Slot >= container->Size) return false;
-        var slot = container->GetInventorySlot(item.Slot);
-        return slot != null
-               && slot->ItemId == item.ItemId
-               && (slot->GetStain(0) != 0 || slot->GetStain(1) != 0) == item.IsDyed
-               && slot->GetMateriaCount() == item.MateriaCount
-               && (slot->GetGlamourId() != 0) == item.HasGlamour;
-    }
+    public bool SameCopy(CarriedItem item) => BagSlots.SameCopy(item);
 
     public bool SlotHolds(CarriedItem item) => armoire.SlotHolds(item);
 
+    public bool CanRead(CarriedItem item) => armoire.CanRead(item);
+
+    public bool IsKept(uint itemId) => isKept(itemId);
+
     public bool ArmoireHolds(uint cabinetId) => armoire.IsStored(cabinetId);
 
-    public bool InGearSet(uint itemId) => ArmoireActions.GearSetItemIds().Contains(itemId);
+    public bool InGearSet(uint itemId) => KeepRules.UsedByGearSet(ArmoireActions.GearSetItemIds(), itemId);
 
     public bool GrandCompanyAccepts(uint itemId)
     {
         var row = Service.DataManager.GetExcelSheet<LuminaItem>()?.GetRowOrDefault(itemId);
-        if (row is null) return false;
+        // Nothing is known about the item, so it is not for this batch to discard.
+        if (row is null) return true;
         var item = row.Value;
         return ExpertDelivery.MayAccept(item.EquipSlotCategory.RowId != 0, item.PriceLow);
     }
@@ -95,6 +89,8 @@ internal sealed unsafe class DiscardActions : IDiscardActions
             return entry.Disabled ? DiscardEntry.Disabled : DiscardEntry.Available;
         }
     }
+
+    public bool MenuIsFor(CarriedItem item) => ItemMenu.IsFor(item);
 
     public void ChooseDiscard() => ItemMenu.Choose(DiscardEntryText);
 
@@ -137,7 +133,7 @@ internal sealed unsafe class DiscardActions : IDiscardActions
 
     public ConfirmTick ConfirmTick => armoire.ConfirmTick;
 
-    public void SetConfirmTick(bool secondWay) => armoire.SetConfirmTick(secondWay);
+    public void SetConfirmTick() => armoire.SetConfirmTick();
 
     // True for an item the game asks that extra tick for.
     public bool AsksForTick(uint itemId)

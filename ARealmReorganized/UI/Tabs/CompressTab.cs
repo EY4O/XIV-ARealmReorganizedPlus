@@ -4,6 +4,7 @@ using System.Numerics;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 
 namespace ARealmReorganized.UI.Tabs;
@@ -29,7 +30,7 @@ internal sealed class CompressTab
         var candidates = main.SetCandidates;
         if (completeSets.Count == 0 && partialSets.Count == 0 && candidates.Count == 0)
         {
-            MainWindow.TextDisabledWrapped("No detected sets. Add gear to your dresser and re-scan.");
+            Theme.EmptyState(FontAwesomeIcon.LayerGroup, "No sets found.", "Add gear to your dresser and scan again.");
             return;
         }
 
@@ -102,8 +103,12 @@ internal sealed class CompressTab
 
         foreach (var g in sets)
         {
-            ImGui.TextUnformatted($"{g.Name}: {g.Pieces.Count}/{g.TotalPieces} pieces");
+            using var row = Theme.Row();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(g.Name);
             main.TryOnSetOnRightClick(g.SeriesId);
+            ImGui.SameLine();
+            Theme.Tag($"{g.Pieces.Count} of {g.TotalPieces} pieces", g.Pieces.Count == g.TotalPieces ? Tone.Success : Tone.Neutral);
         }
     }
 }

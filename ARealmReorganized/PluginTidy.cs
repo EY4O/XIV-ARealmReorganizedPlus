@@ -27,8 +27,8 @@ public sealed partial class Plugin
         new TidyPlan(),
         "Six stages run one after the other, each from a new scan: dresser to armoire, retrieve materia, " +
         "bags to armoire, duplicates out, discard copies, sets into outfits. Each stage takes every item " +
-        "in its list, but a gear set's items stay, items on your keep list stay, and one copy of each duplicate " +
-        "stays in the dresser. " +
+        "in its list, but a gear set's items stay, items on your keep list stay, one copy of each duplicate " +
+        "stays in the dresser, and a copy with materia, a dye or a glamour is not discarded. " +
         "The plugin opens and closes the dresser and the armoire. Nothing is discarded without a second " +
         "approval.");
 
@@ -156,6 +156,21 @@ public sealed partial class Plugin
         BatchPreview.IsOpen = false;
     }
 
+    // Framework calls this again on the next frame whatever happens, so an error in it
+    // would come back sixty times a second. It ends the plan instead.
+    private void ContinueTidySafely()
+    {
+        try
+        {
+            ContinueTidy();
+        }
+        catch (Exception ex)
+        {
+            Service.Log.Error(ex, "Tidy plan failed.");
+            EndTidy($"An error stopped it: {ex.Message}");
+        }
+    }
+
     // Called every frame. Between runs it moves the plan on: the stage whose run has
     // ended is behind, and the next one that has something to do is started.
     private void ContinueTidy()
@@ -166,12 +181,13 @@ public sealed partial class Plugin
             if (!Runner.Running) EndTidy("A halt stopped it. Start it again after Resume; it begins from a new scan.");
             return;
         }
-        if (Runner.Running || nextStage != PlanStage.None || TidyAwaitsApproval) return;
+        if (Runner.Running || nextStage != PlanStage.None) return;
         if (!Service.ClientState.IsLoggedIn)
         {
             EndTidy("Logged out.");
             return;
         }
+        if (TidyAwaitsApproval) return;
 
         if (tidyStageStarted)
         {

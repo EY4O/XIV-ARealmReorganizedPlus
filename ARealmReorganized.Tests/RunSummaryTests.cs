@@ -54,6 +54,22 @@ public class RunSummaryTests
     }
 
     [Fact]
+    public void PiecesOfAnOutfitThatWasNotMadeAreNamedAndThoseOfAFinishedOneAreNot()
+    {
+        var log = Log(
+            ("Run", "Started", "", "Sets into outfits"),
+            ("Outfit", "Taken out", "Dresser slot 1 to the inventory, for Set A.", "Piece A"),
+            ("Outfit", "Done", "2 pieces stored, 2 glamour prisms used.", "Set A"),
+            ("Outfit", "Taken out", "Dresser slot 2 to the inventory, for Set B.", "Piece B"),
+            ("Run", "Halted", "STOP button", null));
+
+        var notes = RunSummary.From(log.Snapshot()).Sections.SelectMany(s => s.Notes)
+            .Where(n => n.Outcome == "In your inventory").ToList();
+
+        Assert.Equal("Piece B", Assert.Single(notes).Item);
+    }
+
+    [Fact]
     public void APlanHasASectionForEachStageAlsoForTheStagesThatWereSkipped()
     {
         var log = Log(

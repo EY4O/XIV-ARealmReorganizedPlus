@@ -52,7 +52,7 @@ internal sealed unsafe class GlamourDresserService : IGlamourDresserService
         // The game keeps the prism box in memory until you change zone, so this runs long
         // after the dresser window is shut. Only touch the config when something actually
         // moved, otherwise every tick rewrites the whole file for nothing.
-        var cache = plugin.Config.CachedDresser;
+        var cache = plugin.Caches.Dresser;
         cache.RefreshedAt = now;
         if (!SlotsEqual(cache.Slots, slots))
         {
@@ -125,7 +125,7 @@ internal sealed unsafe class GlamourDresserService : IGlamourDresserService
 
     private IReadOnlyList<DresserItem> ReadFromCache()
     {
-        var slots = plugin.Config.CachedDresser.Slots;
+        var slots = plugin.Caches.Dresser.Slots;
         var result = new List<DresserItem>(slots.Count);
         foreach (var s in slots)
         {

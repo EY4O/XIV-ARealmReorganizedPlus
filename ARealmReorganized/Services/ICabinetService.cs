@@ -13,4 +13,7 @@ public interface ICabinetService
     bool IsStorable(uint itemId);
     IReadOnlyList<uint> ListStorable(IEnumerable<DresserItem> dresserItems);
     void RefreshCacheIfLive();
+
+    // Another character is logged in now, or none is: nothing read before counts as fresh.
+    void CharacterChanged();
 }

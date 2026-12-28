@@ -31,6 +31,11 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
     private readonly Dictionary<nint, SlotBadge> badges = [];
     private bool badgeFailureLogged;
 
+    // Slots that refused an outline or a badge. They are not asked again on every draw,
+    // only once the window has been closed and opened.
+    private readonly HashSet<nint> refusedOutlines = [];
+    private readonly HashSet<nint> refusedBadges = [];
+
     // For the check command, over all windows: how many slots were asked to show a
     // badge, how many badges were made, and why the last one could not be.
     internal static int BadgesAsked { get; private set; }
@@ -100,10 +105,15 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
 
         if (!outlines.TryGetValue(slotKey, out var outline))
         {
+            if (refusedOutlines.Contains(slotKey)) return;
             var gameGlow = FindGlowNode(slotComponent);
             if (gameGlow == null) return;
             outline = TryCreateOutline(gameGlow);
-            if (outline is null) return;
+            if (outline is null)
+            {
+                refusedOutlines.Add(slotKey);
+                return;
+            }
             outlines[slotKey] = outline;
         }
         outline.Show(color.Value);
@@ -127,6 +137,7 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
 
         if (!badges.TryGetValue(slotKey, out var badge))
         {
+            if (refusedBadges.Contains(slotKey)) return;
             BadgesAsked++;
             var gameGlow = FindGlowNode(slotComponent);
             if (gameGlow == null)
@@ -135,7 +146,11 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
                 return;
             }
             badge = TryCreateBadge(gameGlow);
-            if (badge is null) return;
+            if (badge is null)
+            {
+                refusedBadges.Add(slotKey);
+                return;
+            }
             badges[slotKey] = badge;
             BadgesMade++;
         }
@@ -184,6 +199,8 @@ internal abstract unsafe class AddonHighlightListener : IDisposable
         outlines.Clear();
         foreach (var badge in badges.Values) badge.Dispose();
         badges.Clear();
+        refusedOutlines.Clear();
+        refusedBadges.Clear();
         OnMarksCleared();
     }
 

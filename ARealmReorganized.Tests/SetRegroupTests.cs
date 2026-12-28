@@ -273,6 +273,9 @@ public class SetRegroupBatchTests
         public int StoreRefusalsLeft;
         public bool StoreLands = true;
 
+        // What a bag slot shows when it is not the plain copy the tests otherwise use.
+        public readonly Dictionary<(int Container, int Slot), BagPiece> OtherCopy = new();
+
         public bool IsDresserOpen { get; set; } = true;
 
         public bool SlotHolds(ushort slot, uint itemId, byte stain0, byte stain1) =>
@@ -324,6 +327,10 @@ public class SetRegroupBatchTests
 
         public bool BagSlotHolds(int container, int slot, uint itemId) =>
             Bags.TryGetValue((container, slot), out var held) && held == itemId;
+
+        public BagPiece? BagPieceAt(int container, int slot) =>
+            !Bags.TryGetValue((container, slot), out var held) ? null
+            : OtherCopy.GetValueOrDefault((container, slot)) ?? new BagPiece(held, container, slot, false, 0, false);
 
         public int GlamourPrisms() => Prisms;
 
@@ -768,6 +775,57 @@ public class SetRegroupBatchTests
         Assert.Equal(before, rig.Game.RestoreCalls.Count);
         Assert.Empty(rig.Game.StoreCalls);
         Assert.Equal("Stopped", rig.Runner.Status);
+    }
+
+    [Fact]
+    public void ACarriedPieceThatIsAnotherCopyNowIsLeftOutAndTheRestIsStored()
+    {
+        var rig = new Rig();
+        var set = rig.CarriedSet(9000, 101, 102, 103);
+        rig.Game.OtherCopy[(0, 1)] = set.BagPieces[1] with { MateriaCount = 2 };
+
+        rig.Start(set);
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal([101u, 103u], rig.Game.Outfits[9000].Pieces.Order());
+        Assert.Equal([102u], rig.Game.Bags.Values.Order());
+        Assert.Contains(rig.Log.Snapshot(), e => e.Outcome == "Left out" && e.Item == "Item 102");
+    }
+
+    [Fact]
+    public void ASetWithOnePieceLeftIsSkippedBeforeAnythingMoves()
+    {
+        var rig = new Rig();
+        rig.Game.Dresser[1] = (101, 0, 0);
+        var set = new SetCandidate(
+            9000, "Set 9000", 5, null, 0,
+            [new DresserPiece(101, 1, 0, 0)], [new BagPiece(102, 0, 30, false, 0, false)], 0, true, "");
+
+        rig.Start(set);
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Empty(rig.Game.RestoreCalls);
+        Assert.Empty(rig.Game.StoreCalls);
+        Assert.Contains("Nothing of it has moved", Assert.Single(rig.Log.Snapshot(), e => e.Outcome == "Skipped").Detail);
+        Assert.Equal(100, rig.Game.Prisms);
+    }
+
+    [Fact]
+    public void AnOutfitOfOnePieceIsNotMadeWhenTheOtherPieceDropsOut()
+    {
+        var rig = new Rig();
+        rig.Game.RefusedRestores.Add(2);
+        rig.Start(rig.LooseSet(9000, (101, 1), (102, 2)));
+
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Empty(rig.Game.StoreCalls);
+        Assert.Equal(100, rig.Game.Prisms);
+        Assert.Contains("Item 101 came out of the dresser",
+            Assert.Single(rig.Log.Snapshot(), e => e.Outcome == "Skipped").Detail);
     }
 
     [Fact]

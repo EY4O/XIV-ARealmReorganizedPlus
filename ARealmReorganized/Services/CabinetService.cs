@@ -10,7 +10,7 @@ internal sealed unsafe class CabinetService : ICabinetService
 {
     private readonly Plugin plugin;
     private readonly ArmoireEligibility eligibility;
-    private readonly DateTime sessionStartedAt = DateTime.UtcNow;
+    private DateTime sessionStartedAt = DateTime.UtcNow;
 
     public CabinetService(Plugin plugin, ArmoireEligibility eligibility)
     {
@@ -19,19 +19,26 @@ internal sealed unsafe class CabinetService : ICabinetService
     }
 
     // True when the snapshot is trustworthy *right now*: either the cabinet UI is loaded (live
-    // data) or the cache was refreshed during this plugin session. The persisted cache survives
+    // data) or the cache was refreshed since this character logged in. The persisted cache survives
     // across game sessions but the player can store/remove items between sessions, so a
     // previous-day cache shouldn't be relied on for "is this item already in the armoire".
-    public bool IsFresh => IsCabinetLoaded() || plugin.Config.CachedCabinet.RefreshedAt >= sessionStartedAt;
+    public bool IsFresh => IsCabinetLoaded() || plugin.Caches.Cabinet.RefreshedAt >= sessionStartedAt;
 
     public bool IsLive => IsCabinetLoaded();
+
+    public void CharacterChanged()
+    {
+        sessionStartedAt = DateTime.UtcNow;
+        lastCheck = DateTime.MinValue;
+        loggedFirstLoad = false;
+    }
 
     public bool IsAlreadyStored(uint itemId)
     {
         if (!eligibility.TryGetCabinetId(itemId, out var cabinetId)) return false;
         var ui = UIState.Instance();
         if (ui != null && ui->Cabinet.IsCabinetLoaded()) return ui->Cabinet.IsItemInCabinet(cabinetId);
-        return plugin.Config.CachedCabinet.StoredIds.Contains(cabinetId);
+        return plugin.Caches.Cabinet.StoredIds.Contains(cabinetId);
     }
 
     public bool IsStorable(uint itemId) =>
@@ -69,7 +76,7 @@ internal sealed unsafe class CabinetService : ICabinetService
 
         // The cabinet stays loaded for the rest of the session once opened, so only write
         // when the stored set actually changed rather than on every tick.
-        var cache = plugin.Config.CachedCabinet;
+        var cache = plugin.Caches.Cabinet;
         cache.RefreshedAt = now;
         if (!cache.StoredIds.SetEquals(storedIds))
         {

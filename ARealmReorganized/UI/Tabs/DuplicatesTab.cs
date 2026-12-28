@@ -4,6 +4,7 @@ using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using Lumina.Excel.Sheets;
 
@@ -35,7 +36,7 @@ internal sealed class DuplicatesTab
         var duplicates = main.Duplicates;
         if (duplicates.MultipleCopies.Count == 0 && duplicates.ArmoireRedundant.Count == 0)
         {
-            MainWindow.TextDisabledWrapped("No duplicates detected.");
+            Theme.EmptyState(FontAwesomeIcon.CheckCircle, "No duplicates found.");
             return;
         }
 
@@ -110,7 +111,8 @@ internal sealed class DuplicatesTab
             var where = drewCopy
                 ? candidate.Item.Location == StoreLocation.Inventory ? "copy in your bags" : "copy in the Armoury Chest"
                 : locations;
-            MainWindow.TextDisabledWrapped(candidate.Note.Length == 0 ? where : $"{where}. {candidate.Note}");
+            MainWindow.TextDisabledWrapped(where);
+            MainWindow.DrawCopyTags(candidate.Item, candidate.Note);
             main.DrawKeepButton(item.ItemId, $"carried{candidate.Item.Key}");
             drewCopy = true;
         }
@@ -156,7 +158,8 @@ internal sealed class DuplicatesTab
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(kept
                 ? "On your keep list. Take it off the list with the lock at the end of the row."
-                : "Ticked copies are discarded from your inventory. The armoire keeps its own copy.\n" +
+                : (candidate.Note.Length == 0 ? "" : $"{candidate.Note} Not ticked by default.\n") +
+                  "Ticked copies are discarded from your inventory. The armoire keeps its own copy.\n" +
                   "A discard is permanent. Nothing is discarded until you approve the preview.");
     }
 

@@ -3,6 +3,7 @@ using System.Numerics;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 
 namespace ARealmReorganized.UI.Tabs;
@@ -33,7 +34,8 @@ internal sealed class InventoryTab
 
         if (main.InventoryStorable.Count == 0)
         {
-            MainWindow.TextDisabledWrapped("Nothing in your inventory, armoury, or saddlebag is currently armoire-eligible.");
+            Theme.EmptyState(FontAwesomeIcon.CheckCircle, "Nothing you carry can go to the armoire.",
+                "Your bags, the armoury and the saddlebag hold no item that it still takes.");
             return;
         }
 
@@ -102,12 +104,7 @@ internal sealed class InventoryTab
         ImGui.TextUnformatted(main.ResolveItemName(candidate.Item.ItemId));
         main.TryOnOnRightClick(candidate.Item.ItemId);
         if (kept) MainWindow.DrawKeptMark();
-        if (candidate.Note.Length > 0)
-        {
-            ImGui.SameLine();
-            using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning))
-                ImGui.TextUnformatted(candidate.Note);
-        }
+        MainWindow.DrawCopyTags(candidate.Item, candidate.Note, candidate.IsAmbiguous);
         main.DrawKeepButton(candidate.Item.ItemId, $"store{key}");
     }
 }

@@ -1,0 +1,34 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The build reads Dalamud's libraries from the folder XIVLauncher keeps them in.
+      - name: Get Dalamud's libraries
+        shell: pwsh
+        run: |
+          $target = "$env:AppData\XIVLauncher\addon\Hooks\dev"
+          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive dalamud.zip -DestinationPath $target -Force
+          Remove-Item dalamud.zip
+
+      - name: Build
+        run: dotnet build ARealmReorganized.sln -c Release --nologo
+
+      - name: Test
+        run: dotnet test ARealmReorganized.sln -c Release --no-build --nologo

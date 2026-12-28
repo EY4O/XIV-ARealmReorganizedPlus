@@ -30,9 +30,9 @@ public sealed record DiscardOffer(
 // discarding.
 //
 // A discard is permanent, so an item is kept out altogether when it still has a use: the
-// Grand Company might take it for seals, or a gear set needs it. Every copy that is
-// offered starts ticked, which is the player's choice; what a copy would lose is in its
-// note.
+// Grand Company might take it for seals, or a gear set needs it. A plain copy starts
+// ticked. A copy with materia, a dye or a glamour is offered too, with what it would lose
+// in its note, but only the player ticks it: the armoire's copy has none of those.
 public static class ArmoireDiscardPlan
 {
     public const string GrandCompanyReason = "it has a sell value, so the Grand Company may take it in an Expert Delivery";
@@ -53,7 +53,7 @@ public static class ArmoireDiscardPlan
                 continue;
             }
 
-            foreach (var copy in copies) candidates.Add(new DiscardCandidate(copy, true, Describe(copy)));
+            foreach (var copy in copies) candidates.Add(new DiscardCandidate(copy, copy.IsSafe, Describe(copy)));
         }
 
         return new DiscardOffer(

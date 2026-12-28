@@ -30,11 +30,16 @@ public sealed class TransferPlan
     // in the dresser and are not asked for again.
     public int LeftOut { get; private set; }
 
+    // Copies that came out but stay in the bags for good, since storing them could cost the
+    // player something. They are not waiting for the armoire any more.
+    public int KeptInBags { get; private set; }
+
     // Copies still in the dresser and still wanted: not tried yet, or held back for room.
     public IReadOnlyList<RestoreCandidate> Remaining => remaining;
 
-    // What has reached the armoire: everything taken out that is no longer waiting in the bags.
-    public int Stored(int waitingInBags) => Math.Max(0, TakenOut - waitingInBags);
+    // What has reached the armoire: everything taken out that is not in the bags, waiting or
+    // kept there.
+    public int Stored(int waitingInBags) => Math.Max(0, TakenOut - KeptInBags - waitingInBags);
 
     public bool IsDone(int waitingInBags) => remaining.Count == 0 && waitingInBags == 0;
 
@@ -49,6 +54,8 @@ public sealed class TransferPlan
         LeftOut += remaining.Count(r => leftOutKeys.Contains(r.Key) && !restoredKeys.Contains(r.Key));
         remaining.RemoveAll(r => restoredKeys.Contains(r.Key) || leftOutKeys.Contains(r.Key));
     }
+
+    public void KeepInBags(int count) => KeptInBags += count;
 
     public void NextCycleStarted() => Cycle++;
 }

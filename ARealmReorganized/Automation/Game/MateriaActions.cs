@@ -108,6 +108,8 @@ internal sealed unsafe class MateriaActions : IMateriaActions
         }
     }
 
+    public bool MenuIsFor(CarriedItem item) => ItemMenu.IsFor(item);
+
     public void ChooseRetrieve() => ItemMenu.Choose(RetrieveEntryText);
 
     public void CloseItemMenu() => ItemMenu.Close();
@@ -136,11 +138,7 @@ internal sealed unsafe class MateriaActions : IMateriaActions
 
     private static InventoryItem* Slot(CarriedItem item)
     {
-        var manager = InventoryManager.Instance();
-        if (manager == null) return null;
-        var container = manager->GetInventoryContainer((InventoryType)item.Container);
-        if (container == null || !container->IsLoaded || item.Slot >= container->Size) return null;
-        var slot = container->GetInventorySlot(item.Slot);
+        var slot = BagSlots.At(item.Container, item.Slot);
         return slot != null && slot->ItemId == item.ItemId ? slot : null;
     }
 

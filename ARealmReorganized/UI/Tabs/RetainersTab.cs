@@ -4,6 +4,7 @@ using System.Numerics;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 
 namespace ARealmReorganized.UI.Tabs;
@@ -25,11 +26,11 @@ internal sealed class RetainersTab
     {
         main.DrawCabinetUnavailableBanner();
 
-        var cached = plugin.Config.CachedRetainers;
+        var cached = plugin.Caches.Retainers;
         if (cached.Count == 0)
         {
-            MainWindow.TextDisabledWrapped(
-                "No retainer data yet. Open each retainer's inventory once at the summoning bell to populate this list.");
+            Theme.EmptyState(FontAwesomeIcon.Users, "No retainer data yet.",
+                "Open each retainer's inventory once at the summoning bell to fill this list.");
             return;
         }
 
@@ -46,7 +47,7 @@ internal sealed class RetainersTab
     private int CountEligibleAcrossRetainers()
     {
         var total = 0;
-        foreach (var snap in plugin.Config.CachedRetainers.Values)
+        foreach (var snap in plugin.Caches.Retainers.Values)
             total += GroupRetainerSnapshot(snap).Deduped.Count;
         return total;
     }

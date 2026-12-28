@@ -17,6 +17,9 @@ public sealed class ConfigWindow : ThemedWindow
     private readonly Plugin plugin;
     private bool capturingHotkey;
 
+    // A change that is in the settings but not in the file yet.
+    private bool unsaved;
+
     public ConfigWindow(Plugin plugin) : base("A Realm Reorganized+ Settings###ARRPlusConfig", ImGuiWindowFlags.NoCollapse)
     {
         this.plugin = plugin;
@@ -32,6 +35,7 @@ public sealed class ConfigWindow : ThemedWindow
     {
         plugin.Input.CancelCapture();
         capturingHotkey = false;
+        SaveChanges();
     }
 
     public override void Draw()
@@ -42,7 +46,18 @@ public sealed class ConfigWindow : ThemedWindow
         DrawKeepList();
         DrawStopHotkey();
         changed |= DrawInterface();
-        if (changed) plugin.Config.Save();
+        unsaved |= changed;
+
+        // A slider or the colour picker changes its value on every frame of a drag. The file
+        // is written once, when the mouse or the field lets go.
+        if (!ImGui.IsAnyItemActive()) SaveChanges();
+    }
+
+    private void SaveChanges()
+    {
+        if (!unsaved) return;
+        unsaved = false;
+        plugin.Config.Save();
     }
 
     // A run reads its limits when it starts, so they are locked while one is going.
@@ -259,7 +274,7 @@ public sealed class ConfigWindow : ThemedWindow
                     });
                 changed |= Row("Save the log after a problem",
                     "When a run halts, ends early or leaves an item that did not move, the plugin writes that run's " +
-                    $"log to a text file next to the plugin. It keeps the {LogFile.AutoKept} newest of these files. " +
+                    $"log to a text file in the plugin's own folder. It keeps the {LogFile.AutoKept} newest of these files. " +
                     "A file from the Save log button is never deleted.",
                     () =>
                     {
@@ -309,6 +324,12 @@ public sealed class ConfigWindow : ThemedWindow
             ImGui.SameLine();
         }
         ImGui.NewLine();
+        Theme.Tag("Dyed", Tone.Warning);
+        ImGui.SameLine();
+        Theme.Tag("Kept by you", Tone.Info);
+        ImGui.SameLine();
+        Theme.StatChip("Dresser", "390 / 800", 390f / 800f, dim: false);
+        Theme.Callout("A message to read before you start looks like this.", Tone.Info);
         if (!c.UseTheme) ImGui.TextDisabled("The theme is off: this is Dalamud's own styling, with STOP kept red.");
 
         return changed;

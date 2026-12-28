@@ -104,26 +104,28 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
 
                 result.Add(new CarriedItem(
                     itemId, (int)type, i, location,
-                    IsDyed: slot->GetStain(0) != 0 || slot->GetStain(1) != 0,
+                    IsDyed: BagSlots.IsDyed(slot),
                     MateriaCount: slot->GetMateriaCount(),
                     HasGlamour: slot->GetGlamourId() != 0,
-                    InGearSet: gearSetItems.Contains(itemId),
+                    InGearSet: KeepRules.UsedByGearSet(gearSetItems, itemId),
                     CabinetId: cabinetId,
-                    StoreKey: storeKey));
+                    StoreKey: storeKey,
+                    Details: BagSlots.DetailsOf(slot)));
             }
         }
         return result;
     }
 
-    public bool SlotHolds(CarriedItem item)
-    {
-        var manager = InventoryManager.Instance();
-        if (manager == null) return false;
-        var container = manager->GetInventoryContainer((InventoryType)item.Container);
-        if (container == null || !container->IsLoaded || item.Slot >= container->Size) return false;
-        var slot = container->GetInventorySlot(item.Slot);
-        return slot != null && slot->ItemId == item.ItemId;
-    }
+    public bool SlotHolds(CarriedItem item) => BagSlots.Holds(item.Container, item.Slot, item.ItemId);
+
+    public bool CanRead(CarriedItem item) => BagSlots.CanRead(item.Container);
+
+    // A copy the player approved although a gear set uses it is still that copy. One that
+    // a gear set started to use after the scan is not what was approved.
+    public bool SameCopy(CarriedItem item) =>
+        BagSlots.SameCopy(item) && (item.InGearSet || !KeepRules.UsedByGearSet(GearSetItemIds(), item.ItemId));
+
+    public bool HasRiskyTwin(CarriedItem item) => item.HasRiskyTwin(Read(itemId => itemId == item.ItemId));
 
     public bool IsStored(uint cabinetId)
     {
@@ -179,22 +181,18 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
         }
     }
 
-    // Sets that tick. The first way does what a click on the box does: the box gets its
-    // tick, and its own click event tells the dialog, which then enables Yes. The second
-    // way is for a dialog that kept Yes disabled after that: it enables Yes itself.
-    // A log of 2026-11-28 showed the first way work for seven items in a row; the second
-    // way was never needed, and so was never seen in the game.
-    public void SetConfirmTick(bool secondWay)
+    // Sets that tick the way a click on the box does: the box gets its tick, and its own
+    // click event tells the dialog, which then enables Yes. A log of 2026-11-28 showed this
+    // work for seven items in a row. Yes itself is never enabled from here: a dialog that
+    // keeps it disabled has a reason.
+    public void SetConfirmTick()
     {
         var dialog = (AddonSelectYesno*)OpenAddon(ConfirmAddon);
         if (dialog == null) return;
         var box = dialog->ConfirmCheckBox;
-        if (box != null)
-        {
-            box->SetChecked(true);
-            if (!secondWay) Clicks.CheckBox(box);
-        }
-        if (secondWay && dialog->YesButton != null) dialog->YesButton->SetEnabledState(true);
+        if (box == null) return;
+        box->SetChecked(true);
+        Clicks.CheckBox(box);
     }
 
     public bool PressYes()
@@ -231,11 +229,13 @@ internal sealed unsafe class ArmoireActions : IArmoireActions
         return (AtkUnitBase*)wrapper.Address;
     }
 
-    internal static HashSet<uint> GearSetItemIds()
+    // The items the player's gear sets use, or null when the game does not give the sets.
+    // Read it through KeepRules.UsedByGearSet, which then counts every item as used.
+    internal static HashSet<uint>? GearSetItemIds()
     {
-        var ids = new HashSet<uint>();
         var module = RaptureGearsetModule.Instance();
-        if (module == null) return ids;
+        if (module == null) return null;
+        var ids = new HashSet<uint>();
         foreach (ref var entry in module->Entries)
         {
             if (!entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.Exists)) continue;

@@ -213,6 +213,284 @@ internal static class Theme
         ImGui.Separator();
     }
 
+    // ---------------------------------------------------------------- building blocks
+    //
+    // Each of these has a plain form for when the theme is off, so a window is written
+    // once and reads the same either way.
+
+    // A short word about a row, such as "Dyed": a tinted label as tall as the row's tick.
+    public static void Tag(string text, Tone tone, string? tooltip = null)
+    {
+        var color = Color(tone);
+        if (!On)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Text, color)) ImGui.TextUnformatted(text);
+        }
+        else
+        {
+            var scale = ImGuiHelpers.GlobalScale;
+            var pad = new Vector2(6 * scale, ImGui.GetStyle().FramePadding.Y);
+            var size = new Vector2(ImGui.CalcTextSize(text).X + pad.X * 2, ImGui.GetFrameHeight());
+            var start = ImGui.GetCursorScreenPos();
+            var inset = new Vector2(0, 2 * scale);
+            var draw = ImGui.GetWindowDrawList();
+            draw.AddRectFilled(start + inset, start + size - inset, ImGui.GetColorU32(color with { W = 0.15f }), 4 * scale);
+            draw.AddText(start + pad, ImGui.GetColorU32(color), text);
+            ImGui.Dummy(size);
+        }
+        if (tooltip != null && ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
+    }
+
+    // Something to read before going on: an icon and the text in a tinted box across the
+    // window, with a bar in the same colour at its left edge.
+    public static void Callout(string text, Tone tone)
+    {
+        var color = Color(tone);
+        if (!On)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Text, color))
+            using (ImRaii.TextWrapPos(0f))
+                ImGui.TextUnformatted(text);
+            return;
+        }
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var pad = new Vector2(10 * scale, 7 * scale);
+        var iconWidth = ImGui.GetFontSize() * 1.6f;
+        var width = ImGui.GetContentRegionAvail().X;
+        var wrap = Math.Max(60 * scale, width - pad.X * 2 - iconWidth);
+        var size = new Vector2(width, ImGui.CalcTextSize(text, false, wrap).Y + pad.Y * 2);
+        var start = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        var tint = ImGui.GetColorU32(color);
+        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(color with { W = 0.10f }), 5 * scale);
+        draw.AddRectFilled(start, start + new Vector2(3 * scale, size.Y), tint, 2 * scale);
+        DrawIcon(draw, IconOf(tone), start + pad, ImGui.GetFontSize(), tint);
+        draw.AddText(
+            ImGui.GetFont(), ImGui.GetFontSize(), start + pad + new Vector2(iconWidth, 0),
+            ImGui.GetColorU32(ImGuiCol.Text), text, wrap);
+        ImGui.Dummy(size);
+    }
+
+    // A list with nothing in it: a large dim icon, what that means, and what to do next.
+    public static void EmptyState(FontAwesomeIcon icon, string title, string text = "")
+    {
+        if (!On)
+        {
+            MainWindow.TextDisabledWrapped(text.Length == 0 ? title : $"{title} {text}");
+            return;
+        }
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var room = ImGui.GetContentRegionAvail();
+        ImGui.Dummy(new Vector2(0, Math.Max(12 * scale, room.Y * 0.18f)));
+
+        var iconSize = ImGui.GetFontSize() * 2.4f;
+        var iconWidth = IconWidth(icon, iconSize);
+        var start = ImGui.GetCursorScreenPos();
+        DrawIcon(
+            ImGui.GetWindowDrawList(), icon, start + new Vector2(Math.Max(0, (room.X - iconWidth) / 2), 0), iconSize,
+            ImGui.GetColorU32(Muted with { W = 0.55f }));
+        ImGui.Dummy(new Vector2(room.X, iconSize + 6 * scale));
+
+        CenteredBlock(title, room.X, null);
+        if (text.Length > 0) CenteredBlock(text, room.X, Muted);
+    }
+
+    // One number of a result, large, over what it counts.
+    public static void StatTile(string value, string label, Tone tone)
+    {
+        if (!On)
+        {
+            ImGui.BulletText($"{value} {label}");
+            return;
+        }
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var pad = new Vector2(12 * scale, 8 * scale);
+        var large = ImGui.GetFontSize() * 1.6f;
+        var size = StatTileSize(value, label);
+        var start = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(Surface), 6 * scale);
+        draw.AddText(ImGui.GetFont(), large, start + pad, ImGui.GetColorU32(Color(tone)), value);
+        draw.AddText(start + pad + new Vector2(0, large + 2 * scale), ImGui.GetColorU32(Muted), label);
+        ImGui.Dummy(size);
+    }
+
+    public static Vector2 StatTileSize(string value, string label)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        return new Vector2(
+            Math.Max(ImGui.CalcTextSize(value).X * 1.6f, ImGui.CalcTextSize(label).X) + 24 * scale,
+            ImGui.GetFontSize() * 2.6f + 18 * scale);
+    }
+
+    // A small count in the status bar. fraction, when there is one, is how full the thing
+    // is, as a line along the bottom that turns yellow and then red near the end.
+    public static void StatChip(string label, string value, float? fraction, bool dim)
+    {
+        if (!On)
+        {
+            using (ImRaii.PushColor(ImGuiCol.Text, Muted, dim)) ImGui.TextUnformatted($"{label} {value}");
+            return;
+        }
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var pad = new Vector2(8 * scale, ImGui.GetStyle().FramePadding.Y);
+        var labelWidth = ImGui.CalcTextSize(label).X;
+        var gap = 5 * scale;
+        var size = new Vector2(labelWidth + gap + ImGui.CalcTextSize(value).X + pad.X * 2, ImGui.GetFrameHeight());
+        var start = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(Frame), 5 * scale);
+        draw.AddText(start + pad, ImGui.GetColorU32(Muted), label);
+        draw.AddText(
+            start + pad + new Vector2(labelWidth + gap, 0),
+            dim ? ImGui.GetColorU32(Muted) : ImGui.GetColorU32(ImGuiCol.Text), value);
+        if (fraction is { } full)
+        {
+            var tone = full >= 0.97f ? Tone.Danger : full >= 0.85f ? Tone.Warning : Tone.Accent;
+            FillLine(draw, start + new Vector2(pad.X, size.Y - 3 * scale), size.X - pad.X * 2, full, Color(tone));
+        }
+        ImGui.Dummy(size);
+    }
+
+    // How much of a group is done, as a thin line along the bottom of the header that was
+    // just drawn. Its text says the same in numbers, so without the theme there is no line.
+    public static void HeaderProgress(float fraction)
+    {
+        if (!On) return;
+        var scale = ImGuiHelpers.GlobalScale;
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        FillLine(
+            ImGui.GetWindowDrawList(), new Vector2(min.X, max.Y - 2 * scale), max.X - min.X, fraction,
+            fraction >= 1f ? Success : Accent);
+    }
+
+    // The stages of a plan, one block each: the ones behind it filled, the current one
+    // brighter than the ones to come. The text above it has the numbers.
+    public static void StageBar(int current, int count)
+    {
+        if (!On || count <= 0) return;
+        var scale = ImGuiHelpers.GlobalScale;
+        var gap = 4 * scale;
+        var height = 5 * scale;
+        var width = ImGui.GetContentRegionAvail().X;
+        var block = Math.Max(1, (width - gap * (count - 1)) / count);
+        var start = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        for (var i = 0; i < count; i++)
+        {
+            var color = i + 1 < current ? Accent : i + 1 == current ? Lighter(Accent) : Frame;
+            var left = start + new Vector2(i * (block + gap), 0);
+            draw.AddRectFilled(left, left + new Vector2(block, height), ImGui.GetColorU32(color), 2 * scale);
+        }
+        ImGui.Dummy(new Vector2(width, height));
+    }
+
+    // Puts the next thing beside the last one when it still fits in the window.
+    public static void SameLineIfFits(float width)
+    {
+        var right = ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X;
+        if (ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + width <= right) ImGui.SameLine();
+    }
+
+    // ---------------------------------------------------------------- rows
+
+    private static int rowsDrawn;
+
+    // Every window starts its stripes anew, or they would swap from one frame to the next.
+    public static void RestartRows() => rowsDrawn = 0;
+
+    // One row of a list, for as long as the result is not disposed. With the theme every
+    // second row has a faint background, and so has the one under the mouse. The
+    // background goes behind the row's own content, and is as tall as the row turned out.
+    // wrapAt is where the row's text wraps, in the window, or null for the window's edge.
+    // Do not open a table or another row inside a row.
+    public static IDisposable Row(float? wrapAt = null) => new RowScope(wrapAt);
+
+    private sealed class RowScope : IDisposable
+    {
+        private readonly IDisposable wrap;
+        private readonly bool striped = On;
+        private readonly bool even;
+        private readonly Vector2 start;
+        private readonly float width;
+
+        public RowScope(float? wrapAt)
+        {
+            wrap = ImRaii.TextWrapPos(wrapAt ?? 0f);
+            if (!striped) return;
+            even = rowsDrawn++ % 2 == 0;
+            start = ImGui.GetCursorScreenPos();
+            width = ImGui.GetContentRegionAvail().X;
+            var draw = ImGui.GetWindowDrawList();
+            draw.ChannelsSplit(2);
+            draw.ChannelsSetCurrent(1);
+        }
+
+        public void Dispose()
+        {
+            wrap.Dispose();
+            if (!striped) return;
+
+            var spacing = ImGui.GetStyle().ItemSpacing.Y;
+            var min = start - new Vector2(0, spacing / 2);
+            var max = new Vector2(start.X + width, ImGui.GetCursorScreenPos().Y - spacing / 2);
+            var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(min, max);
+            var draw = ImGui.GetWindowDrawList();
+            draw.ChannelsSetCurrent(0);
+            if (hovered || even)
+                draw.AddRectFilled(
+                    min, max,
+                    ImGui.GetColorU32(hovered ? Accent with { W = 0.10f } : White with { W = 0.025f }),
+                    3 * ImGuiHelpers.GlobalScale);
+            draw.ChannelsMerge();
+        }
+    }
+
+    // ---------------------------------------------------------------- drawing helpers
+
+    private static FontAwesomeIcon IconOf(Tone tone) => tone switch
+    {
+        Tone.Success => FontAwesomeIcon.CheckCircle,
+        Tone.Warning => FontAwesomeIcon.ExclamationTriangle,
+        Tone.Danger => FontAwesomeIcon.ExclamationTriangle,
+        _ => FontAwesomeIcon.InfoCircle,
+    };
+
+    private static void DrawIcon(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 position, float size, uint color) =>
+        draw.AddText(UiBuilder.IconFont, size, position, color, icon.ToIconString());
+
+    private static float IconWidth(FontAwesomeIcon icon, float size)
+    {
+        using var font = ImRaii.PushFont(UiBuilder.IconFont);
+        return ImGui.CalcTextSize(icon.ToIconString()).X * size / Math.Max(1f, ImGui.GetFontSize());
+    }
+
+    private static void FillLine(ImDrawListPtr draw, Vector2 start, float width, float fraction, Vector4 color)
+    {
+        var height = 2 * ImGuiHelpers.GlobalScale;
+        draw.AddRectFilled(start, start + new Vector2(width, height), ImGui.GetColorU32(White with { W = 0.08f }), height / 2);
+        var filled = width * Math.Clamp(fraction, 0f, 1f);
+        if (filled >= 1f)
+            draw.AddRectFilled(start, start + new Vector2(filled, height), ImGui.GetColorU32(color), height / 2);
+    }
+
+    // Text in the middle of the window, wrapped to a width that is easy to read.
+    private static void CenteredBlock(string text, float room, Vector4? color)
+    {
+        var wrap = Math.Min(room, 420 * ImGuiHelpers.GlobalScale);
+        var width = Math.Min(wrap, ImGui.CalcTextSize(text, false, wrap).X + 1);
+        var left = ImGui.GetCursorPosX() + Math.Max(0, (room - width) / 2);
+        ImGui.SetCursorPosX(left);
+        using (ImRaii.PushColor(ImGuiCol.Text, color ?? White, color != null))
+        using (ImRaii.TextWrapPos(left + width + 1))
+            ImGui.TextUnformatted(text);
+    }
+
     // ---------------------------------------------------------------- colour maths
 
     public static Vector4 Rgb(uint rgb, float alpha = 1f) =>
@@ -235,7 +513,11 @@ public abstract class ThemedWindow(string name, ImGuiWindowFlags flags = ImGuiWi
     // Dalamud calls PostDraw after every PreDraw, once the window has ended, so the pushes
     // always balance. The counts are kept, so switching the theme off mid-frame still pops
     // exactly what was pushed.
-    public override void PreDraw() => pushed = Theme.Push();
+    public override void PreDraw()
+    {
+        pushed = Theme.Push();
+        Theme.RestartRows();
+    }
 
     public override void PostDraw()
     {

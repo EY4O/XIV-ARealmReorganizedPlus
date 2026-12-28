@@ -45,7 +45,9 @@ public class ArmoireStorePlanTests
 
         var candidate = Assert.Single(plan);
         Assert.Equal((3, 9), (candidate.Item.Container, candidate.Item.Slot));
-        Assert.True(candidate.SelectedByDefault);
+
+        // The game could store one of the other two in its place, so the player ticks it.
+        Assert.False(candidate.SelectedByDefault);
     }
 
     [Fact]
@@ -132,6 +134,10 @@ public class ArmoireStoreBatchTests
         public bool IsStoreWindowOpen { get; set; } = true;
 
         public bool SlotHolds(CarriedItem item) => Bags.TryGetValue(item.Key, out var held) && held.ItemId == item.ItemId;
+
+        public bool SameCopy(CarriedItem item) => Bags.TryGetValue(item.Key, out var held) && held == item;
+
+        public bool HasRiskyTwin(CarriedItem item) => item.HasRiskyTwin(Bags.Values);
 
         public bool IsStored(uint cabinetId) => Stored.Contains(cabinetId);
 
@@ -336,6 +342,57 @@ public class ArmoireStoreBatchTests
 
         Assert.Equal(1, rig.Game.YesPresses);
         Assert.False(rig.Halt.IsHalted);
+    }
+
+    [Fact]
+    public void ACopyThatChangesWhileTheGameAsksIsAnsweredNo()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Start(pick);
+
+        for (var frame = 0; frame < 100 && rig.Game.Dialog == null; frame++) rig.Frame();
+        Assert.NotNull(rig.Game.Dialog);
+        rig.Game.Bags[pick.Item.Key] = pick.Item with { MateriaCount = 2 };
+        rig.RunToEnd();
+
+        Assert.Equal(0, rig.Game.YesPresses);
+        Assert.Equal(1, rig.Game.NoPresses);
+        Assert.Empty(rig.Game.Stored);
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Contains("changed while the game asked", rig.Halt.Reason);
+    }
+
+    [Fact]
+    public void ADifferentCopyInTheSlotIsNotAskedFor()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        rig.Game.Bags[pick.Item.Key] = pick.Item with { Details = new CopyDetails(5, 0, 0, "", false), IsDyed = true };
+
+        rig.Start(pick);
+        rig.RunToEnd();
+
+        Assert.True(rig.Halt.IsHalted);
+        Assert.Empty(rig.Game.StoreRequests);
+    }
+
+    [Fact]
+    public void AnItemWithAMoreValuableTwinThatCameAfterTheScanIsLeftOut()
+    {
+        var rig = new Rig();
+        var pick = rig.Carry(101);
+        var next = rig.Carry(102);
+        var twin = pick.Item with { Slot = 40, MateriaCount = 3 };
+        rig.Game.Bags[twin.Key] = twin;
+
+        rig.Start(pick, next);
+        rig.RunToEnd();
+
+        Assert.False(rig.Halt.IsHalted);
+        Assert.Equal([9102u], rig.Game.StoreRequests);
+        Assert.Equal([5102u], rig.Game.Stored.Order());
+        Assert.Equal("1 stored in the armoire, 1 skipped, 0 not started.", rig.Log.Snapshot()[^1].Detail);
     }
 
     [Fact]

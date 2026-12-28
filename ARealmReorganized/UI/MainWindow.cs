@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using ARealmReorganized.Automation.Batches;
 using ARealmReorganized.Automation.Engine;
+using ARealmReorganized.Automation.Game;
 using ARealmReorganized.Logic;
 using ARealmReorganized.Models;
 using ARealmReorganized.Services;
@@ -35,6 +36,9 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private readonly Dictionary<uint, string> itemNames = new();
     private readonly Dictionary<uint, uint> outfitByPiece = new();
     private bool saddlebagAvailable = true;
+
+    // What the player's gear sets use, as of the last scan. Null when the game did not say.
+    private IReadOnlySet<uint>? gearSetItems;
     private bool hasScanned;
 
     // The dresser copies offered for the duplicates batch, and the ticked ones by slot.
@@ -89,8 +93,11 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         restorePicks = new(c => c.SlotIndex, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
         discardPicks = new(c => c.Item.Key, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
         storePicks = new(c => c.Item.Key, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
-        transferPicks = new(c => c.SlotIndex, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
-        outfitPicks = new(c => c.DresserSlot, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
+        // Nothing a gear set uses leaves the dresser for the armoire either.
+        transferPicks = new(c => c.SlotIndex, c => c.SelectedByDefault,
+            c => KeepRules.Locks(keep, c) || KeepRules.UsedByGearSet(gearSetItems, c.ItemId));
+        outfitPicks = new(c => c.DresserSlot, c => c.SelectedByDefault,
+            c => KeepRules.Locks(keep, c) || KeepRules.UsedByGearSet(gearSetItems, c));
         setPicks = new(c => c.SetItemId, c => c.SelectedByDefault, c => KeepRules.Locks(keep, c));
 
         armoireTab = new ArmoireTab(this);
@@ -272,6 +279,33 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // Scans the next time the window draws with no run active, the first scan included.
     public void ScanWhenIdle() => rescanRequested = true;
 
+    // Drops everything the last scan found, for when another character is logged in.
+    internal void ForgetScan()
+    {
+        rescanRequested = false;
+        hasScanned = false;
+        nextCycleFit = -1;
+        storableCandidates = Array.Empty<uint>();
+        setGroups = Array.Empty<SetGroup>();
+        inventoryStorable = Array.Empty<InventoryEntry>();
+        inventoryBySource = new Dictionary<InventorySource, IReadOnlyList<InventoryEntry>>();
+        duplicates = new() { MultipleCopies = [], ArmoireRedundant = [] };
+        saddlebagAvailable = true;
+        outfitByPiece.Clear();
+        restoreCandidateBySlot.Clear();
+        discardCandidatesByItem.Clear();
+        discardKept = new Dictionary<uint, string>();
+        transferCandidateByItem.Clear();
+        outfitCandidateBySet.Clear();
+        restorePicks.Load([]);
+        discardPicks.Load([]);
+        storePicks.Load([]);
+        transferPicks.Load([]);
+        outfitPicks.Load([]);
+        setPicks.Load([]);
+        plugin.Highlighter.SetHighlightSets(new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>());
+    }
+
     // Scans at once. For the tidy plan, which needs the lists of this very moment
     // between two of its stages. Game thread only, with no run active.
     internal void ScanNow() => RunScan();
@@ -292,6 +326,10 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     internal bool KeepFrozen => BatchLocked || plugin.TransferPlan != null || plugin.PendingArmoireCount > 0;
 
     internal bool IsKept(uint itemId) => plugin.Keep.Holds(itemId);
+
+    // Why this dresser copy or outfit cannot go to the armoire although it could hold it.
+    internal bool IsUsedByGearSet(uint itemId) => KeepRules.UsedByGearSet(gearSetItems, itemId);
+    internal bool IsUsedByGearSet(OutfitCandidate outfit) => KeepRules.UsedByGearSet(gearSetItems, outfit);
 
     // The kept piece that locks this outfit or set, or 0.
     internal uint KeptPieceOf(OutfitCandidate outfit) => KeepRules.KeptPiece(plugin.Keep, outfit);
@@ -314,13 +352,47 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // Call at the start of a row that ends with a lock button: the row's text then wraps
     // before the button, not under it.
     internal static IDisposable RowWrap() =>
-        ImRaii.TextWrapPos(ImGui.GetWindowContentRegionMax().X - KeepButtonWidth - ImGui.GetStyle().ItemSpacing.X);
+        Theme.Row(ImGui.GetWindowContentRegionMax().X - KeepButtonWidth - ImGui.GetStyle().ItemSpacing.X);
 
     // The mark after the name of a kept item.
     internal static void DrawKeptMark()
     {
         ImGui.SameLine();
-        ImGui.TextColored(Theme.Info, "Kept by you");
+        Theme.Tag("Kept by you", Tone.Info);
+    }
+
+    // The mark of something in the dresser that a gear set uses.
+    internal static void DrawGearSetMark()
+    {
+        ImGui.SameLine();
+        Theme.Tag("Gear set", Tone.Info,
+            "A gear set uses this, so it stays in the dresser. The armoire could not give it back to the set.");
+    }
+
+    // What a carried copy would lose, after its name: one word for each thing, and the
+    // full note under the mouse. Without the theme the note itself, as text.
+    internal static void DrawCopyTags(CarriedItem item, string note, bool ambiguous = false)
+    {
+        if (note.Length == 0) return;
+        if (!Theme.On)
+        {
+            ImGui.SameLine();
+            using (ImRaii.PushColor(ImGuiCol.Text, Theme.Warning)) ImGui.TextWrapped(note);
+            return;
+        }
+
+        void Tag(bool shown, string text)
+        {
+            if (!shown) return;
+            ImGui.SameLine();
+            Theme.Tag(text, Tone.Warning, note);
+        }
+
+        Tag(item.MateriaCount > 0, item.MateriaCount == 1 ? "1 materia" : $"{item.MateriaCount} materia");
+        Tag(item.InGearSet, "Gear set");
+        Tag(item.IsDyed, "Dyed");
+        Tag(item.HasGlamour, "Glamour");
+        Tag(ambiguous, "Better copy beside it");
     }
 
     // The lock button at the end of a row. A click puts the item on the keep list or takes
@@ -364,6 +436,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         DrawStatusBar();
         ImGui.Separator();
+        DrawRunProgress();
         DrawTidyStatus();
         DrawTransferGuide();
 
@@ -456,7 +529,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         if (tooltip != null && ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
         if (!tab) return;
         if (hasScanned) draw();
-        else TextDisabledWrapped("Press Scan to populate results.");
+        else Theme.EmptyState(FontAwesomeIcon.Search, "Nothing scanned yet.", "Press Scan to list what can be tidied up.");
     }
 
     private void DrawTab(string label, Action draw)
@@ -612,6 +685,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         Theme.Section(plan.Current is { } stage
             ? $"{plan.Name} - stage {plan.Number} of {plan.Count}: {TidyPlan.StageName(stage)}"
             : plan.Name);
+        Theme.StageBar(plan.Number, plan.Count);
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(plugin.TidyAwaitsApproval
             ? "Waiting for your approval of the discard list. Cancel there skips that stage."
@@ -619,6 +693,24 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         ImGui.SameLine();
         if (ImGui.Button("End plan###endTidy")) plugin.EndTidy("You ended it.");
         Tip("End the plan after the run that is going now. Nothing is undone, and no further stage starts.");
+        ImGui.Separator();
+    }
+
+    // How far the run is, under the status bar, for as long as it goes.
+    private void DrawRunProgress()
+    {
+        var runner = plugin.Runner;
+        if (!runner.Running) return;
+
+        if (runner.TotalItems > 0)
+        {
+            var left = runner.TimeLeft is { } time ? $", {RunProgress.TimeLeft(time)}" : "";
+            using (ImRaii.PushColor(ImGuiCol.PlotHistogram, Theme.Accent, Theme.On))
+                ImGui.ProgressBar(
+                    (float)runner.CompletedItems / runner.TotalItems, new Vector2(-1, 0),
+                    $"{runner.CompletedItems} of {runner.TotalItems}{left}");
+        }
+        TextDisabledWrapped(runner.Status);
         ImGui.Separator();
     }
 
@@ -714,8 +806,8 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     private void DrawStatusBar()
     {
-        var dresserCache = plugin.Config.CachedDresser;
-        var cabinetCache = plugin.Config.CachedCabinet;
+        var dresserCache = plugin.Caches.Dresser;
+        var cabinetCache = plugin.Caches.Cabinet;
 
         // Counted by slot so it matches the dresser's own counter; the pieces inside an
         // outfit share its slot.
@@ -723,16 +815,19 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
         ImGui.AlignTextToFramePadding();
         DrawCacheCount(
-            "Dresser", dresserSlotsUsed, "slots in use", plugin.Dresser.IsLive, dresserCache.RefreshedAt,
+            "Dresser", dresserSlotsUsed, DresserSlots, "slots in use", plugin.Dresser.IsLive, dresserCache.RefreshedAt,
             "Open the Glamour Dresser to load it.");
         Divider();
         DrawCacheCount(
-            "Armoire", cabinetCache.StoredIds.Count, "items stored", plugin.Cabinet.IsLive, cabinetCache.RefreshedAt,
+            "Armoire", cabinetCache.StoredIds.Count, 0, "items stored", plugin.Cabinet.IsLive, cabinetCache.RefreshedAt,
             "Open the Armoire to load it.");
         Divider();
 
-        ImGui.TextUnformatted("Status:");
-        ImGui.SameLine();
+        if (!Theme.On)
+        {
+            ImGui.TextUnformatted("Status:");
+            ImGui.SameLine();
+        }
         // Room is kept for the longest status so STOP never moves while the text changes.
         var pillStart = ImGui.GetCursorPosX();
         var (status, tone, detail) = RunStatus();
@@ -753,12 +848,22 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         }
         Divider();
 
+        // The two windows this one opens, at the right end. The width is measured once
+        // drawn, so they sit flush from the next frame.
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), ImGui.GetWindowContentRegionMax().X - windowButtonsWidth));
+        var buttonsLeft = ImGui.GetCursorScreenPos().X;
         if (ImGuiComponents.IconButton("headerSettings", FontAwesomeIcon.Cog)) plugin.ToggleConfig();
         Tip("Settings.");
         ImGui.SameLine();
         if (ImGuiComponents.IconButton("headerCollection", FontAwesomeIcon.Book)) plugin.CollectionWindow.Toggle();
+        windowButtonsWidth = ImGui.GetItemRectMax().X - buttonsLeft;
         Tip("Collection: every outfit the armoire can hold, what you have of it, and where to get the rest.");
     }
+
+    private float windowButtonsWidth;
+
+    // How many slots the Glamour Dresser has.
+    private const int DresserSlots = 800;
 
     // The longest text the pill is given room for, so STOP stays put as the count climbs.
     private const string WidestStatus = "Running 888 of 888";
@@ -785,11 +890,12 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     // dims, and its age only shows, once we're working from our own saved copy and it
     // might have drifted.
     private static void DrawCacheCount(
-        string label, int count, string unit, bool isLive, DateTime refreshedAt, string loadHint)
+        string label, int count, int capacity, string unit, bool isLive, DateTime refreshedAt, string loadHint)
     {
         var seen = refreshedAt != DateTime.MinValue;
-        using (ImRaii.PushColor(ImGuiCol.Text, Theme.Muted, !isLive))
-            ImGui.TextUnformatted(seen ? $"{label} {count}" : $"{label} --");
+        Theme.StatChip(
+            label, !seen ? "--" : capacity > 0 ? $"{count} / {capacity}" : $"{count}",
+            seen && capacity > 0 ? (float)count / capacity : null, dim: !isLive);
         if (!ImGui.IsItemHovered()) return;
         ImGui.SetTooltip(
             !seen ? $"Not seen yet. {loadHint}"
@@ -800,6 +906,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
     private static void Divider()
     {
         ImGui.SameLine();
+        if (Theme.On) return;
         ImGui.TextDisabled("|");
         ImGui.SameLine();
     }
@@ -842,10 +949,16 @@ public sealed class MainWindow : ThemedWindow, IDisposable
 
     private void DrawHighlightLegend()
     {
-        TextDisabledWrapped("Open your dresser / bags / armoury / saddlebag / retainer, slots in these colors:");
-        DrawLegendRow(InventoryHighlighter.DresserToArmoireColor, "in your dresser, can move to the armoire");
-        DrawLegendRow(InventoryHighlighter.OutsideToArmoireColor, "in bags / armoury / saddlebag / retainer, can move to the armoire");
-        DrawLegendRow(InventoryHighlighter.SetCompletionColor, "would complete a partial dresser set if put into the dresser");
+        ImGui.TextDisabled("Slot outlines:");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("After a scan, these colours outline item slots in the game's own windows:\n" +
+                             "the dresser, your bags, the armoury, the saddlebag and the retainer.");
+        DrawLegendEntry(InventoryHighlighter.DresserToArmoireColor, "dresser to armoire",
+            "In your dresser, and the armoire can hold it.");
+        DrawLegendEntry(InventoryHighlighter.OutsideToArmoireColor, "elsewhere to armoire",
+            "In your bags, the armoury, the saddlebag or on a retainer, and the armoire can hold it.");
+        DrawLegendEntry(InventoryHighlighter.SetCompletionColor, "completes a set",
+            "Would complete a partial set in the dresser.");
         if (plugin.BadgesOn)
         {
             DrawBadgeLegend(CollectState.Collected, "the armoire holds it");
@@ -888,43 +1001,44 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         ImGui.AlignTextToFramePadding();
     }
 
-    private static void DrawLegendRow(Vector4 color, string text)
+    // One colour of the legend, beside the one before it while there is room.
+    private static void DrawLegendEntry(Vector4 color, string text, string tooltip)
     {
         var swatchSize = ImGui.GetFontSize();
+        Theme.SameLineIfFits(swatchSize + ImGui.GetStyle().ItemSpacing.X + ImGui.CalcTextSize(text).X);
         var topLeft = ImGui.GetCursorScreenPos();
         ImGui.GetWindowDrawList().AddRect(
             topLeft, topLeft + new Vector2(swatchSize, swatchSize), ImGui.GetColorU32(color), 2f, ImDrawFlags.None, 2f);
         ImGui.Dummy(new Vector2(swatchSize, swatchSize));
         ImGui.SameLine();
-        TextDisabledWrapped(text);
+        ImGui.TextDisabled(text);
+        Tip(tooltip);
     }
 
     internal void DrawSaddlebagUnavailableBanner()
     {
         if (saddlebagAvailable) return;
-        using (ImRaii.TextWrapPos(0f))
-        {
-            ImGui.TextColored(Theme.Warning,
-                "Your saddlebag wasn't readable when you scanned, which happens in instances and until you open it. "
-                + "Anything in it may be missing from the lists below, so open the saddlebag once and scan again.");
-        }
+        Theme.Callout(
+            "Your saddlebag wasn't readable when you scanned, which happens in instances and until you open it. "
+            + "Anything in it may be missing from the lists below, so open the saddlebag once and scan again.",
+            Tone.Warning);
         ImGui.Spacing();
     }
 
     internal void DrawCabinetUnavailableBanner()
     {
         if (plugin.Cabinet.IsFresh) return;
-        using (ImRaii.TextWrapPos(0f))
-        {
-            ImGui.TextColored(Theme.Warning,
-                "Open the Armoire once this session to load stored-item data. Until then, items already in the armoire may show in the lists below.");
-        }
+        Theme.Callout(
+            "Open the Armoire once this session to load stored-item data. Until then, items already in the armoire may show in the lists below.",
+            Tone.Warning);
         ImGui.Spacing();
     }
 
     internal void DrawItemRow(InventoryEntry entry)
     {
+        using var row = Theme.Row();
         var name = ResolveItemName(entry.ItemId);
+        ImGui.AlignTextToFramePadding();
         DrawItemIcon(entry.ItemId);
         ImGui.TextUnformatted(entry.IsHq ? $"{name} HQ" : name);
         TryOnOnRightClick(entry.ItemId);
@@ -961,6 +1075,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         {
             if (piece.IsInOutfit) outfitByPiece.TryAdd(piece.ItemId, piece.OutfitItemId);
         }
+        gearSetItems = ArmoireActions.GearSetItemIds();
         storableCandidates = plugin.Cabinet.ListStorable(snapshot);
         transferPicks.Load(DresserToArmoirePlan.Candidates(
             snapshot, plugin.Cabinet.IsStorable, plugin.DresserActions.PlateItemIds(),
@@ -983,7 +1098,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var bagEntries = bags.Entries;
         saddlebagAvailable = bags.SaddlebagAvailable;
         duplicates = DuplicateDetection.Find(
-            snapshot, bagEntries, plugin.Config.CachedRetainers, plugin.Cabinet.IsAlreadyStored, ItemKinds.IsGear);
+            snapshot, bagEntries, plugin.Caches.Retainers, plugin.Cabinet.IsAlreadyStored, ItemKinds.IsGear);
         restorePicks.Load(DuplicateRestorePlan.Candidates(duplicates, plugin.DresserActions.CarriedUniquePlace));
         restoreCandidateBySlot.Clear();
         foreach (var candidate in restorePicks.Candidates)
@@ -1019,7 +1134,7 @@ public sealed class MainWindow : ThemedWindow, IDisposable
         var outsideToArmoire = new HashSet<uint>();
         foreach (var entry in inventoryStorable) outsideToArmoire.Add(entry.ItemId);
 
-        foreach (var snap in plugin.Config.CachedRetainers.Values)
+        foreach (var snap in plugin.Caches.Retainers.Values)
         {
             foreach (var cached in snap.Entries)
             {

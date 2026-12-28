@@ -32,12 +32,12 @@ public sealed partial class Plugin
         return outfits;
     }
 
-    // Writes the collection to a text file next to the plugin, and says where.
+    // Writes the collection to a text file in the plugin's own folder, and says where.
     public void ExportCollection(IReadOnlyList<CollectionOutfit> outfits)
     {
         try
         {
-            var folder = Path.Combine(Service.PluginInterface.AssemblyLocation.DirectoryName ?? ".", "collection");
+            var folder = DataFolder("collection");
             Directory.CreateDirectory(folder);
             var path = Path.Combine(folder, $"collection-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             var text = CollectionExport.Text(
@@ -89,7 +89,7 @@ public sealed partial class Plugin
         }
 
         var file = Service.PluginInterface.AssemblyLocation;
-        var cache = Config.CachedCabinet;
+        var cache = Caches.Cabinet;
         var carried = InventoryReader.ReadAll().Entries.Select(e => e.ItemId).Distinct().ToList();
         var states = carried.Select(CollectStateOf).ToList();
 
@@ -160,7 +160,7 @@ public sealed partial class Plugin
                 _ => "a retainer",
             });
 
-        foreach (var retainer in Config.CachedRetainers.Values)
+        foreach (var retainer in Caches.Retainers.Values)
         {
             var place = string.IsNullOrEmpty(retainer.Name) ? "a retainer" : $"retainer {retainer.Name}";
             foreach (var entry in retainer.Entries) Add(entry.ItemId, place);

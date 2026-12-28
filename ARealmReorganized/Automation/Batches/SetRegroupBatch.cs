@@ -17,6 +17,13 @@ public interface ISetActions : IDresserActions
 
     bool BagSlotHolds(int container, int slot, uint itemId);
 
+    // The copy in this bag or armoury slot as it is right now, or null when the slot is
+    // empty or cannot be read.
+    BagPiece? BagPieceAt(int container, int slot);
+
+    // True while this bag can be read. An unread bag shows no items at all.
+    bool CanReadBag(int container) => true;
+
     int GlamourPrisms();
 
     // Asks the game to store these carried pieces as an outfit: a new one, or into the
@@ -120,16 +127,31 @@ public sealed class SetRegroupBatch(
             return StepResult.Done;
         }
 
-        // Pieces already carried are used where they are, if they are still there.
+        // Pieces already carried are used where they are, if the same copy is still there.
         foreach (var piece in set.BagPieces)
         {
-            if (game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId))
-                state.Pieces.Add((piece.ItemId, piece.Container, piece.Slot));
+            if (game.BagPieceAt(piece.Container, piece.Slot) == piece)
+                state.Pieces.Add(piece);
             else
-                log.Record(Action, "Left out", "No longer in the bag slot the scan saw.", game.ItemName(piece.ItemId));
+                log.Record(Action, "Left out", "No longer in the bag slot the scan saw, or the copy there changed.",
+                    game.ItemName(piece.ItemId));
+        }
+
+        // Too few are left before anything has moved, so nothing has to come out.
+        if (TooFew(set, state.Pieces.Count + set.DresserPieces.Count))
+        {
+            log.Record(Action, "Skipped", $"{TooFewText} Nothing of it has moved.", set.Name);
+            state.Skip = true;
         }
         return StepResult.Done;
     }
+
+    private const string TooFewText = "Fewer than two pieces of this set could be used, and an outfit of one piece frees no slot.";
+
+    // A new outfit needs two pieces. One that exists already takes a single piece too.
+    private static bool TooFew(SetCandidate set, int pieces) => set.OutfitSlot == null && pieces < MinPiecesForNewOutfit;
+
+    private const int MinPiecesForNewOutfit = 2;
 
     private StepResult TakeOut(SetCandidate set, DresserPiece piece, string name, SetState state, PieceState pieceState)
     {
@@ -182,7 +204,11 @@ public sealed class SetRegroupBatch(
         foreach (var slot in game.SlotsHolding(piece.ItemId))
         {
             if (pieceState.Before.Contains(slot)) continue;
-            state.Pieces.Add((piece.ItemId, slot.Container, slot.Slot));
+
+            // Nothing in the dresser has materia, so a copy that does is not the one that
+            // came out: the player put it there in the same moment.
+            if (game.BagPieceAt(slot.Container, slot.Slot) is not { MateriaCount: 0 } arrived) continue;
+            state.Pieces.Add(arrived);
             state.TakenOut++;
             return StepResult.Done;
         }
@@ -205,12 +231,24 @@ public sealed class SetRegroupBatch(
             return StepResult.Done;
         }
 
+        // Pieces can drop out while the others are taken out. One piece alone would spend a
+        // prism on an outfit that frees no slot, so it stays where it is now.
+        if (TooFew(set, state.Pieces.Count))
+        {
+            var where = state.TakenOut == 0 ? "It stays where it is."
+                : $"{game.ItemName(state.Pieces[0].ItemId)} came out of the dresser and is in your inventory now.";
+            log.Record(Action, "Skipped", $"{TooFewText} {where}", set.Name);
+            state.Skip = true;
+            setsSkipped++;
+            return StepResult.Done;
+        }
+
         RequireDresser(state);
         foreach (var piece in state.Pieces)
         {
-            if (!game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId))
+            if (game.BagPieceAt(piece.Container, piece.Slot) != piece)
                 throw new InvalidOperationException(
-                    $"{game.ItemName(piece.ItemId)} moved before {set.Name} could be stored. {InBags(state)}Scan again before the next batch.");
+                    $"{game.ItemName(piece.ItemId)} moved or changed before {set.Name} could be stored. {InBags(state)}Scan again before the next batch.");
         }
 
         if (!pacer.TryAcquire(Action)) return StepResult.Wait;
@@ -258,7 +296,7 @@ public sealed class SetRegroupBatch(
         if (!game.OutfitHolds(set.SetItemId, state.Pieces.Select(p => p.ItemId).ToList())) return StepResult.Wait;
         foreach (var piece in state.Pieces)
         {
-            if (game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId)) return StepResult.Wait;
+            if (!game.CanReadBag(piece.Container) || game.BagSlotHolds(piece.Container, piece.Slot, piece.ItemId)) return StepResult.Wait;
         }
 
         outfits++;
@@ -290,7 +328,7 @@ public sealed class SetRegroupBatch(
 
     private sealed class SetState
     {
-        public readonly List<(uint ItemId, int Container, int Slot)> Pieces = [];
+        public readonly List<BagPiece> Pieces = [];
         public int TakenOut;
         public int StoreAttempts;
         public bool Skip;

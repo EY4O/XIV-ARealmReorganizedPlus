@@ -84,12 +84,12 @@ The fork and the original plugin both use the `/arr` command, so enable only one
 - Every batch but one only moves items between the dresser, the armoire and your bags. The one exception is **Discard copies** in the **Duplicates** tab, which discards carried copies of items the armoire already holds. It has its own red button, its own preview and its own guards (see below). The plugin has no function that sells or desynthesizes an item.
 - Every batch opens a preview with the full list of moves. Nothing is sent to the game until you click **Start** there. **Tidy all** has one preview for all its stages, and a second one for the discard.
 - Each move is sent once. The next one starts only after the game itself shows that the last one landed: the dresser slot is empty, the item is in the armoire, the outfit holds the piece.
-- The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file.
+- The game now and then says no to taking an item out of the dresser and yes a moment later. A no sends nothing, so the batch asks again, up to five times, before it leaves the item where it is. The **Log** tab's **Save log** button writes the whole log to a text file in a `logs` folder beside the plugin's settings.
 - When a run halts, ends early or leaves an item that did not move, the plugin writes that run's log to a text file by itself and says in chat where it is. It keeps the 20 newest of these files; a file you saved yourself is never deleted. The summary shows a game error message only as the reason for an item that did not move, or for a step that failed. Every other game message stays in the log.
 - A run halts when something is not as expected: the game window was closed, an item is no longer where the scan saw it, the game gave no answer in time, you changed zone or logged out. A halt stays until you click **Resume**.
 - Moves are spaced by a random wait, one to two seconds unless you set it slower, and only one batch runs at a time. The wait cannot be set under one second.
 - Batches that fill your inventory keep bag slots free, 5 unless you change it, and end cleanly when they reach that limit.
-- Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour.
+- Items that would lose something are not ticked by default and say why: a dyed copy, a piece in a gear set, an item with melded materia or a cast glamour. The same goes for a plain item when you carry a second copy in the same place that would lose something, since the game chooses which of the two it stores.
 - The lock at the end of a row puts that item on your **keep list**. No batch and no plan moves or discards a kept item: its row stays in the list with no tick and the text *Kept by you*. One kept piece locks its whole outfit or set, since an outfit comes apart, and a set goes in, as a whole. **Settings → Keep list** shows the list and takes items off it.
 </details>
 
@@ -108,7 +108,7 @@ The game has no single field for how an item is obtained, so for many items, sea
 
 - **Wish list** — tick the box of each outfit you want. The **Shopping list** tab then shows every piece still missing for them, once each, with its sources.
 - **Store owned pieces** — opens a plan, with its own preview, that moves the pieces you own outside the armoire into it: from the dresser, from outfits in the dresser, and from your bags, with materia retrieved first. It discards nothing, and a gear set's items stay.
-- **Export** — writes the collection to a text file in a `collection` folder next to the plugin.
+- **Export** — writes the collection to a text file in a `collection` folder beside the plugin's settings, in `%AppData%\XIVLauncher\pluginConfigs`.
 
 The marks come from the same data as a scan: the armoire and the retainers as last seen.
 </details>
@@ -125,7 +125,7 @@ The marks come from the same data as a scan: the armoire and the retainers as la
 5. **Discard copies** — the plan stops here and shows the list of that moment in its own preview. **Discard** carries on; **Cancel** skips the stage. Copies the Grand Company might take, and anything a gear set uses, are never on that list.
 6. **Sets into outfits** — from what is still loose in the dresser.
 
-Each stage takes every item in its list, so dyed pieces lose their dye in the armoire or an outfit. Three things are held back: an item a gear set uses, an item that still has materia after stage 2, and the last dresser copy of a duplicate.
+Each stage takes every item in its list, so dyed pieces lose their dye in the armoire or an outfit. These things are held back: an item a gear set uses, an item that still has materia after stage 2, the last dresser copy of a duplicate, a plain item that the game could mix up with a more valuable copy in the same place, and, from the discard, any copy with materia, a dye or a cast glamour.
 
 A stage with nothing to do, or one that cannot start (no room, no prisms), is skipped and logged. A halt or **STOP** ends the plan; start it again after **Resume** and it begins from a new scan. **End plan** lets the run that is going finish and starts no further stage. It needs **Open the dresser and the armoire** switched on.
 </details>
@@ -139,7 +139,7 @@ With **Settings → Inn room → Open the dresser and the armoire** on, which is
 - Only one of the two can be open, so the batch closes the other one first.
 - At the end it closes what it opened. A window you opened yourself is left as it is.
 - It is built for an inn room, which is where the Glamour Dresser and the armoire stand together.
-- **Scan** uses it too: when the game has not loaded the dresser or the armoire in this session, a click on **Scan** opens it once, lets the game load it, closes it, and then scans. Out of reach, the scan runs at once with the data saved from last time.
+- **Scan** uses it too: when the game has not loaded the dresser or the armoire in this session, a click on **Scan** opens it once, lets the game load it, closes it, and then scans. Out of reach, the scan runs at once with the data saved from last time. That data is kept for each of your characters on its own, so a character you play for the first time since this was added starts with nothing saved: open its dresser, armoire and retainers once.
 - The batches that need both closed, **Discard copies** and **Retrieve materia**, close them first.
 - The armoire's menu entry is found by its text. On a client that is not English the plugin looks the text up in the game's own text table, and falls back to the English text when the table does not have it. That lookup is not tested.
 
@@ -153,11 +153,11 @@ The game never shows the dresser and the armoire together, so the move is two ru
 
 - **Stage 1** runs at the open Glamour Dresser and takes out as many of the ticked items as your bags have room for.
 - The main window then shows a guide with the number of items waiting. Its **Store N items** button unlocks when the armoire's *Store an item.* window is open.
-- **Stage 2** stores exactly those items. If stage 1 was stopped part way, stage 2 covers what did come out.
+- **Stage 2** stores exactly those items. One that turns out to be used by a gear set, to have materia, or to sit beside a more valuable copy in the same place stays in your bags, and the log says why. If stage 1 was stopped part way, stage 2 covers what did come out.
 - When items are still left in the dresser, the guide offers **Take out the next N items** for the next cycle, with no new preview: the list was approved once, at the start. A progress bar shows how much of it is in the armoire, and **End plan** stops it where it is.
 - When the plugin opens the windows itself, each stage starts the next one, with no click. It goes on only while it gets somewhere: a stage that moves nothing, a halt or **STOP** ends the chain, and the guide's buttons take over.
 
-One copy per item is offered, an undyed one when there is one. Items used in a glamour plate are ticked and say so.
+One copy per item is offered, an undyed one when there is one. Items used in a glamour plate are ticked and say so. An item a gear set uses is listed, but it stays in the dresser, and so does an outfit with such a piece.
 
 **Outfits the armoire can replace.** An outfit takes one dresser slot however many pieces it holds, so moving one piece out of it frees nothing. But when the armoire can hold *every* piece in an outfit, taking the whole outfit apart frees its slot. Those outfits are listed at the top of the tab, ticked, with one tick each; the batch takes their pieces out one at a time and stores them like any other. A piece the armoire holds already cannot go in again: it stays in your bags as a spare copy, and the **Duplicates** tab offers it for discarding. To make an outfit again costs one glamour prism for each piece. Pieces of any other outfit are listed and left alone.
 </details>
@@ -165,9 +165,11 @@ One copy per item is offered, an undyed one when there is one. Items used in a g
 <details>
 <summary><b>🎒 How the armoire batch stores an item</b></summary>
 
-The armoire has no direct function to call, so the batch works through its own *Store an item.* window, which must stay open.
+The batch works through the armoire's own *Store an item.* window, the way you would, so that window must stay open.
 
-For each item it selects the right location in the window's list (Inventory or one of the Armoury Chest groups), asks the window to store the item, and waits for the game's confirmation. It presses **Yes** only when that confirmation names the item it asked for. Anything else is answered **No** and the run halts.
+For each item it selects the right location in the window's list (Inventory or one of the Armoury Chest groups), asks the window to store the item, and waits for the game's confirmation. It presses **Yes** only when that confirmation names the item it asked for, and when the bag slot still holds the copy the scan saw, with the same dyes, materia and glamour. Anything else is answered **No** and the run halts.
+
+The window is told which item to store and from which location, not from which bag slot. So when two copies of one item are in the same location, the game chooses. A plain copy beside one with materia, a dye or a glamour is therefore not ticked, and its row says so.
 
 The armoire window cannot take items from the chocobo saddlebag. Those stay a plain list in the tab, for you to move by hand.
 </details>
@@ -179,7 +181,8 @@ The game builds an outfit only from pieces you are carrying. So for each set the
 
 - **Each piece costs one glamour prism.** The preview shows what the ticked sets need against what you carry, and the batch ends cleanly when the prisms run out, or when it reaches the number you told it to keep.
 - Partial sets work too: a new outfit needs at least two pieces, and pieces can be added to an outfit that already exists.
-- Carried pieces that complete a set go in as well, unless they have materia or belong to a gear set.
+- Carried pieces that complete a set go in as well, unless they have materia, a cast glamour, or belong to a gear set.
+- When only one piece of a new outfit is left to use, the set is skipped: an outfit of one piece costs a prism and frees no slot.
 - A set with nothing in the dresser yet can become a new outfit too, from two or more pieces you carry. For that only the inventory bags count, not the Armoury Chest, and pieces the armoire can hold are left for the armoire.
 - The game keeps a unique item in the dresser while you carry one. For such a piece the carried copy goes into the outfit, and the dresser's loose copy stays, as a duplicate for the **Duplicates** tab.
 - **An outfit keeps no dye.** Dyed pieces are included, and the set says how many will lose their dye.
@@ -197,14 +200,15 @@ The game refuses to take out a unique item when you already hold one. The scan s
 <details>
 <summary><b>🗑️ Discarding copies the armoire already holds</b></summary>
 
-The armoire keeps one of each item forever, so a second copy in your bags only takes up space. In the **Duplicates** tab, each carried copy of such an item has a red tick, and a red **Discard copies** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Discard*, then **Yes** on the game's confirmation. The game opens an item's menu only from the Inventory window, so the plugin opens that window when it is closed, and closes it again after the batch.
+The armoire keeps one of each item forever, so a second copy in your bags only takes up space. In the **Duplicates** tab, each plain carried copy of such an item has a red tick, and a red **Discard copies** button appears beside the batch. It runs with the dresser and the armoire closed, and does what you would do by hand: the item's menu, *Discard*, then **Yes** on the game's confirmation. A copy with materia, a dye or a cast glamour is listed with what it would lose, but only you can tick it. The game opens an item's menu only from the Inventory window, so the plugin opens that window when it is closed, and closes it again after the batch.
 
 **A discard is permanent.** So a copy is discarded only when all of this holds, checked again while the batch runs:
 
 - The game itself shows the item in the armoire at that moment. If the game has not loaded the armoire in this session, the batch opens it once first.
-- The bag slot still holds the very copy the scan saw: same item, dye, materia and glamour.
+- The bag slot still holds the copy the scan saw: same item, dyes, materia, glamour and quality. This is checked once more right before **Yes**.
+- The open item menu is the one of that bag slot.
 - The Grand Company could not take it in an Expert Delivery. Any gear with a vendor sell value is kept for that, whatever its icon colour, and its row says so. That is wider than the game's own rule on purpose: it can only keep more, never less.
-- No gear set uses the item.
+- No gear set uses the item, and it is not on your keep list.
 - The game's confirmation asks to discard that very item. Anything else is answered **No** and the run halts.
 
 For a unique or untradable item the game adds a tick box to that confirmation, *Discard unique/untradable item.*, and keeps **Yes** disabled until the box has a tick. Most items the armoire holds are of this kind. The preview says how many of the copies are, and the batch sets the tick for each, after the checks above, before it presses **Yes**. If **Yes** stays disabled, the confirmation is answered **No** and the run halts.
@@ -231,6 +235,7 @@ The menu entry is found by its text. On a client that is not English the plugin 
 |---|---|
 | `/arr` | Opens or closes the main window. |
 | `/arr config` | Opens or closes the settings. |
+| `/arr collection` | Opens or closes the outfit collection. |
 | `/arr stop` | Halts a run at once. |
 | `/arr resume` | Clears the halt. |
 | `/arr probe` | Starts or stops a read-only recording of the game's windows (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). |
